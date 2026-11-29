@@ -140,7 +140,7 @@ function loginView() {
 /* ---- shell ---- */
 const NAV = [
   ["Overview", [["/dashboard", "Dashboard", "dashboard"]]],
-  ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
+  ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
   ["Server", [["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
   ["Panel", [["/settings", "Settings", "settings"]]],
 ];
@@ -181,6 +181,7 @@ function shell() {
   else if (path.startsWith("/websites")) websitesView(view);
   else if (path.startsWith("/wordpress")) wordpressView(view, Number(path.split("/")[2]));
   else if (path.startsWith("/terminal")) terminalView(view);
+  else if (path.startsWith("/deploy")) deployView(view, Number(path.split("/")[2]) || 0);
   else if (path.startsWith("/apps")) appsView(view);
   else if (path.startsWith("/dns")) dnsView(view);
   else if (path.startsWith("/databases")) databasesView(view);

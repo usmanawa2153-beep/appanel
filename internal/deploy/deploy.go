@@ -546,12 +546,10 @@ func (m *Manager) Create(ctx context.Context, in Input) (store.Deployment, strin
 			if err != nil {
 				return fail(errors.New("git clone failed: " + execx.Tail(out, 500)))
 			}
-			if d.Repo != "" {
-				out, err := m.asUser(ctx, d.Dir, defaultInstall(d, fileExists(filepath.Join(d.Dir, "package-lock.json"))))
-				log.WriteString(execx.Tail(out, 4000) + "\n")
-				if err != nil {
-					return fail(errors.New("installing dependencies failed: " + execx.Tail(out, 500)))
-				}
+			out, err = m.asUser(ctx, d.Dir, defaultInstall(d, fileExists(filepath.Join(d.Dir, "package-lock.json"))))
+			log.WriteString(execx.Tail(out, 4000) + "\n")
+			if err != nil {
+				return fail(errors.New("installing dependencies failed: " + execx.Tail(out, 500)))
 			}
 		}
 		if err := m.writeFiles(d); err != nil {
@@ -560,7 +558,13 @@ func (m *Manager) Create(ctx context.Context, in Input) (store.Deployment, strin
 		if err := m.systemctl(ctx, "daemon-reload"); err != nil {
 			return fail(err)
 		}
-		if err := m.systemctl(ctx, "enable", "--now", unitName(d)); err != nil {
+		// Without a repository the folder is empty until the admin uploads their
+		// code, so enable the service but do not start a crash loop.
+		enable := []string{"enable", unitName(d)}
+		if d.Repo != "" {
+			enable = []string{"enable", "--now", unitName(d)}
+		}
+		if err := m.systemctl(ctx, enable...); err != nil {
 			return fail(err)
 		}
 	}

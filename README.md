@@ -30,6 +30,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | Updates: see the latest release, one-click update from Settings (checksum-verified, test-run before it replaces the binary), `appanel update`, or re-run the installer | done |
 | One-click WordPress: new site + database + user, checksum-verified download, wp-config with fresh salts, automatic setup (WP-CLI), optional HTTPS; rolls back if anything fails | done |
 | WordPress manager: change any user's password (or generate one), install, update, activate and delete plugins and themes from WordPress.org, site settings, permalinks, maintenance mode, core updates, cache flush | done |
+| App deploy and process manager: run Node.js and Python apps as systemd services (own unprivileged user, restart on crash) or Docker containers; Git deploy, env variables, live logs, start/stop/redeploy, publish on a domain through Nginx | done |
 | Two-factor sign-in (TOTP) with a QR code to scan, or a setup key | done |
 | Redesigned interface: grouped sidebar, health checklist dashboard, dialogs and toasts instead of browser pop-ups, Ctrl+K quick jump, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |
@@ -132,6 +133,8 @@ internal/backups/   site and database backups
 internal/dns/       Cloudflare API client
 internal/updater/   release check and self-update
 internal/apps/      one-click apps (WordPress)
+internal/deploy/    Node/Python/Docker app deploy and process manager
+internal/qr/        QR code encoder for 2FA setup
 internal/cron/      cron jobs rendered into /etc/cron.d
 internal/databases/ MariaDB/MySQL and PostgreSQL management
 internal/firewall/  ufw driver with lock-out protection

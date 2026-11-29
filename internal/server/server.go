@@ -23,6 +23,7 @@ import (
 	"github.com/usmanawa2153-beep/appanel/internal/config"
 	"github.com/usmanawa2153-beep/appanel/internal/cron"
 	"github.com/usmanawa2153-beep/appanel/internal/databases"
+	"github.com/usmanawa2153-beep/appanel/internal/deploy"
 	"github.com/usmanawa2153-beep/appanel/internal/dns"
 	"github.com/usmanawa2153-beep/appanel/internal/files"
 	"github.com/usmanawa2153-beep/appanel/internal/firewall"
@@ -54,6 +55,7 @@ type Server struct {
 	dataDir string
 	up      *updater.Updater
 	wp      *apps.WordPress
+	dep     *deploy.Manager
 	appBusy sync.Mutex
 	wpBusy  sync.Mutex
 	restart func() // restarts the panel service; replaced in tests
@@ -84,6 +86,7 @@ func New(cfg *config.Config, st *store.Store, ui fs.FS, version string) (*Server
 		sys:     system.NewSampler(),
 		sites:   sm,
 		wp:      apps.NewWordPress(st, sm, dbm),
+		dep:     deploy.NewManager(st, sm),
 		cron:    cron.NewManager(st),
 		fw:      firewall.NewManager(func() int { return cfg.Port }),
 		db:      dbm,
@@ -165,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dns/zones/{zone}/point", s.authed(s.handleDNSPoint))
 	mux.HandleFunc("POST /api/apps/wordpress", s.authed(s.handleWordPressInstall))
 	s.registerWordPress(mux)
+	s.registerDeploy(mux)
 	mux.HandleFunc("GET /api/update", s.authed(s.handleUpdateCheck))
 	mux.HandleFunc("POST /api/update/apply", s.authed(s.handleUpdateApply))
 	mux.HandleFunc("POST /api/panel/domain", s.authed(s.handlePanelDomainSet))
