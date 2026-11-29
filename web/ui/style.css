@@ -347,3 +347,6 @@ kbd { font: 500 11.5px var(--mono); padding: 1px 6px; border: 1px solid var(--li
 .stat-row .card, .stat-row .card + .card { margin-top: 0; }
 .shortcuts { margin: 14px 0; }
 .shortcuts + .card { margin-top: 0; }
+
+/* two-factor QR code */
+svg.qr { display: block; width: 220px; height: 220px; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; }

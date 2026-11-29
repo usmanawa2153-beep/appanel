@@ -1017,9 +1017,10 @@ function settingsView(view) {
             const s = await api.post("api/2fa/setup");
             const code = h("input", { type: "text", inputmode: "numeric", maxlength: "6", autocomplete: "one-time-code" });
             tfBody.replaceChildren(
-              h("p", {}, "In your authenticator app choose “enter a setup key” and add this key:"),
+              s.qr ? h("p", {}, "Scan this code with your authenticator app (Google Authenticator, Aegis, 1Password…):") : null,
+              s.qr ? ui.qr(s.qr, "QR code for two-factor sign-in") : null,
+              h("p", { class: "muted" }, s.qr ? "Can’t scan? Choose “enter a setup key” in the app and type this key:" : "In your authenticator app choose “enter a setup key” and add this key:"),
               h("p", { class: "mono" }, s.secret),
-              h("p", { class: "muted" }, "Or open this link on your phone: "), h("p", { class: "mono muted" }, s.uri),
               h("label", { class: "field" }, h("span", {}, "Enter the 6-digit code to confirm"), code),
               h("button", { class: "btn primary", onclick: async () => {
                 try { await api.post("api/2fa/enable", { code: code.value }); state.user.totp_enabled = true; say(tfMsg, "2FA enabled.", true); drawTwoFactor(); }

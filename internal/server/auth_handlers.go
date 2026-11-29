@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/usmanawa2153-beep/appanel/internal/auth"
+	"github.com/usmanawa2153-beep/appanel/internal/qr"
 	"github.com/usmanawa2153-beep/appanel/internal/store"
 )
 
@@ -198,10 +199,12 @@ func (s *Server) handle2FASetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "could not save")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"secret": u.TOTPSecret,
-		"uri":    auth.TOTPURI("Appanel", u.Username, u.TOTPSecret),
-	})
+	uri := auth.TOTPURI("Appanel", u.Username, u.TOTPSecret)
+	res := map[string]any{"secret": u.TOTPSecret, "uri": uri}
+	if m, err := qr.Encode(uri); err == nil {
+		res["qr"] = qr.Rows(m)
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handle2FAEnable(w http.ResponseWriter, r *http.Request) {

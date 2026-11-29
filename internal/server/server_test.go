@@ -191,10 +191,16 @@ func TestTwoFactorFlow(t *testing.T) {
 	c := e.login()
 
 	res := e.do("POST", secret+"/api/2fa/setup", nil, c, true)
-	var setup struct{ Secret string }
+	var setup struct {
+		Secret string
+		QR     []string
+	}
 	json.NewDecoder(res.Body).Decode(&setup)
 	if setup.Secret == "" {
 		t.Fatal("no secret")
+	}
+	if len(setup.QR) < 21 || len(setup.QR) != len(setup.QR[0]) {
+		t.Fatalf("setup should return a square QR matrix, got %d rows", len(setup.QR))
 	}
 	code := currentCode(t, setup.Secret)
 	if res := e.do("POST", secret+"/api/2fa/enable", map[string]string{"code": code}, c, true); res.StatusCode != 200 {

@@ -134,6 +134,25 @@ const ui = {
     });
   },
 
+  /* Draw a QR code from rows of "1"/"0" as one SVG path (no inline styles). */
+  qr(rows, label) {
+    const NS = "http://www.w3.org/2000/svg", quiet = 4, n = rows.length;
+    let d = "";
+    rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === "1") d += `M${x + quiet} ${y + quiet}h1v1h-1z`; });
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${n + quiet * 2} ${n + quiet * 2}`);
+    svg.setAttribute("class", "qr");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", label || "QR code");
+    svg.setAttribute("shape-rendering", "crispEdges");
+    const bg = document.createElementNS(NS, "rect");
+    bg.setAttribute("width", n + quiet * 2); bg.setAttribute("height", n + quiet * 2); bg.setAttribute("fill", "#ffffff");
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d); p.setAttribute("fill", "#000000");
+    svg.append(bg, p);
+    return svg;
+  },
+
   pageHead(title, desc, ...actions) {
     return h("div", { class: "page-head" },
       h("div", {}, h("h1", { class: "page-title" }, title), desc ? h("p", { class: "page-desc" }, desc) : null),
