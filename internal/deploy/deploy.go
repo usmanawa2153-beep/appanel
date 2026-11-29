@@ -102,6 +102,10 @@ type Input struct {
 	Port          int               `json:"port"`
 	Env           map[string]string `json:"env"`
 	OwnerID       int64             `json:"-"`
+	// NodeMin is the lowest Node.js major version the app needs (0 = any).
+	NodeMin int `json:"-"`
+	// ExtraDirs are folders created for the app user, for example uploads.
+	ExtraDirs []string `json:"-"`
 }
 
 func validCmd(s string) error {
@@ -326,54 +330,122 @@ func (m *Manager) Runtimes(ctx context.Context) []Runtime {
 	return rs
 }
 
-// InstallRuntime installs a runtime with apt.
+// InstallRuntime installs a runtime.
 func (m *Manager) InstallRuntime(ctx context.Context, name string) (string, error) {
-	pkgs, ok := runtimePkgs[name]
-	if !ok {
-		return "", errors.New("unknown runtime")
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var log strings.Builder
-	out, err := m.Run.Run(ctx, "apt-get", "update")
-	log.WriteString(execx.Tail(out, 2000) + "\n")
-	if err != nil {
-		return log.String(), errors.New("apt-get update failed: " + execx.Tail(out, 600))
+	err := m.installRuntime(ctx, name, &log)
+	return log.String(), err
+}
+
+const aptLock = "DPkg::Lock::Timeout=300"
+
+// aptRun runs apt-get with a wait for the dpkg lock, so an install does not
+// fail just because unattended-upgrades is busy.
+func (m *Manager) aptRun(ctx context.Context, log *strings.Builder, args ...string) (string, error) {
+	out, err := m.Run.Run(ctx, "apt-get", append([]string{"-o", aptLock}, args...)...)
+	log.WriteString(execx.Tail(out, 2500) + "\n")
+	return out, err
+}
+
+// installRuntime does the work; the caller holds m.mu.
+func (m *Manager) installRuntime(ctx context.Context, name string, log *strings.Builder) error {
+	pkgs, ok := runtimePkgs[name]
+	if !ok {
+		return errors.New("unknown runtime")
+	}
+	log.WriteString("== installing " + name + " ==\n")
+	if out, err := m.aptRun(ctx, log, "update"); err != nil {
+		return errors.New("apt-get update failed: " + execx.Tail(out, 600))
+	}
+	if name == "node" && m.installNodeSource(ctx, log) {
+		return nil
 	}
 	args := append([]string{"install", "-y"}, pkgs...)
-	out, err = m.Run.Run(ctx, "apt-get", args...)
-	log.WriteString(execx.Tail(out, 4000))
-	if err != nil {
-		return log.String(), errors.New("install failed: " + execx.Tail(out, 600))
+	if out, err := m.aptRun(ctx, log, args...); err != nil {
+		return errors.New("install failed: " + execx.Tail(out, 600))
 	}
 	if name == "docker" {
 		if o, e := m.Run.Run(ctx, "systemctl", "enable", "--now", "docker"); e != nil {
-			return log.String(), errors.New("docker installed but did not start: " + execx.Tail(o, 400))
-		}
-	}
-	return log.String(), nil
-}
-
-func (m *Manager) needRuntime(kind string) error {
-	has := func(b string) bool { _, err := m.LookPath(b); return err == nil }
-	switch kind {
-	case store.DeployNode:
-		if !has("node") || !has("npm") {
-			return errors.New("Node.js is not installed; install it from the Runtimes box first")
-		}
-	case store.DeployPython:
-		if !has("python3") {
-			return errors.New("Python 3 is not installed; install it from the Runtimes box first")
-		}
-	case store.DeployDocker:
-		if !has("docker") {
-			return errors.New("Docker is not installed; install it from the Runtimes box first")
+			return errors.New("docker installed but did not start: " + execx.Tail(o, 400))
 		}
 	}
 	return nil
 }
 
-// ---- helpers ----
+// installNodeSource installs a current Node.js LTS (with npm) from NodeSource.
+// The version in Ubuntu and Debian is often too old for modern frameworks. It
+// returns false when anything fails so the caller can fall back to the
+// distribution package.
+func (m *Manager) installNodeSource(ctx context.Context, log *strings.Builder) bool {
+	log.WriteString("-- Node.js 22 from NodeSource --\n")
+	if _, err := m.aptRun(ctx, log, "install", "-y", "ca-certificates", "curl", "gnupg"); err != nil {
+		return false
+	}
+	out, err := m.Run.Run(ctx, "bash", "-c", "curl -fsSL https://deb.nodesource.com/setup_22.x | bash -")
+	log.WriteString(execx.Tail(out, 1500) + "\n")
+	if err != nil {
+		log.WriteString("NodeSource setup failed; using the distribution package instead\n")
+		return false
+	}
+	if _, err := m.aptRun(ctx, log, "install", "-y", "nodejs"); err != nil {
+		log.WriteString("NodeSource install failed; using the distribution package instead\n")
+		return false
+	}
+	return true
+}
+
+func nodeMajor(v string) int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	n := 0
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// ensureRuntimes installs whatever the app needs and is missing. The caller
+// holds m.mu. nodeMin is the lowest Node.js major version the app accepts.
+func (m *Manager) ensureRuntimes(ctx context.Context, kind string, needGit bool, nodeMin int, log *strings.Builder) error {
+	has := func(b string) bool { _, err := m.LookPath(b); return err == nil }
+	need := func(name string, missing bool) error {
+		if !missing {
+			return nil
+		}
+		return m.installRuntime(ctx, name, log)
+	}
+	if needGit {
+		if err := need("git", !has("git")); err != nil {
+			return fmt.Errorf("Git is missing and could not be installed: %w", err)
+		}
+	}
+	switch kind {
+	case store.DeployNode:
+		old := false
+		if has("node") && nodeMin > 0 {
+			old = nodeMajor(m.version(ctx, "node", "--version")) < nodeMin
+		}
+		if err := need("node", !has("node") || !has("npm") || old); err != nil {
+			return fmt.Errorf("Node.js could not be installed: %w", err)
+		}
+		if !has("node") || !has("npm") {
+			return errors.New("Node.js could not be installed: node or npm is still missing after the install")
+		}
+	case store.DeployPython:
+		if err := need("python", !has("python3")); err != nil {
+			return fmt.Errorf("Python could not be installed: %w", err)
+		}
+	case store.DeployDocker:
+		if err := need("docker", !has("docker")); err != nil {
+			return fmt.Errorf("Docker could not be installed: %w", err)
+		}
+	}
+	return nil
+}
 
 func (m *Manager) pickPort(want int) (int, error) {
 	used := map[int]bool{}
@@ -479,13 +551,9 @@ func (m *Manager) Create(ctx context.Context, in Input) (store.Deployment, strin
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.needRuntime(in.Kind); err != nil {
-		return store.Deployment{}, "", err
-	}
-	if in.Repo != "" {
-		if _, err := m.LookPath("git"); err != nil {
-			return store.Deployment{}, "", errors.New("Git is not installed; install it from the Runtimes box first")
-		}
+	var log strings.Builder
+	if err := m.ensureRuntimes(ctx, in.Kind, in.Repo != "", in.NodeMin, &log); err != nil {
+		return store.Deployment{}, log.String(), err
 	}
 	for _, d := range m.Store.ListDeployments() {
 		if d.Name == in.Name {
@@ -499,7 +567,6 @@ func (m *Manager) Create(ctx context.Context, in Input) (store.Deployment, strin
 	d := store.Deployment{OwnerID: in.OwnerID, Name: in.Name, Kind: in.Kind, Repo: in.Repo, Branch: in.Branch,
 		InstallCmd: in.InstallCmd, StartCmd: in.StartCmd, Image: in.Image, ContainerPort: in.ContainerPort,
 		DataPath: in.DataPath, Port: port, Env: in.Env}
-	var log strings.Builder
 
 	if d.Kind == store.DeployDocker {
 		out, err := m.Run.Run(ctx, "docker", "pull", d.Image)
@@ -534,6 +601,14 @@ func (m *Manager) Create(ctx context.Context, in Input) (store.Deployment, strin
 		}
 		if _, err := m.Run.Run(ctx, "chown", "-R", m.User+":"+m.User, d.Dir); err != nil {
 			return fail(errors.New("could not set up the app folder"))
+		}
+		for _, x := range in.ExtraDirs {
+			if err := os.MkdirAll(x, 0o755); err != nil {
+				return fail(err)
+			}
+			if _, err := m.Run.Run(ctx, "chown", "-R", m.User+":"+m.User, x); err != nil {
+				return fail(errors.New("could not set up " + x))
+			}
 		}
 		if d.Repo != "" {
 			args := []string{"clone", "--depth", "1"}
@@ -700,10 +775,10 @@ func (m *Manager) Action(ctx context.Context, id int64, action string) (string, 
 }
 
 func (m *Manager) redeploy(ctx context.Context, d store.Deployment) (string, error) {
-	if err := m.needRuntime(d.Kind); err != nil {
-		return "", err
-	}
 	var log strings.Builder
+	if err := m.ensureRuntimes(ctx, d.Kind, d.Repo != "", 0, &log); err != nil {
+		return log.String(), err
+	}
 	if d.Kind == store.DeployDocker {
 		out, err := m.Run.Run(ctx, "docker", "pull", d.Image)
 		log.WriteString(execx.Tail(out, 3000))

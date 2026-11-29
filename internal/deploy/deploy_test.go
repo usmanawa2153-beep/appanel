@@ -289,7 +289,7 @@ func TestCreateNodeFailureCleansUp(t *testing.T) {
 	}
 }
 
-func TestMissingRuntime(t *testing.T) {
+func TestMissingRuntimeIsInstalled(t *testing.T) {
 	e := newEnv(t)
 	e.m.LookPath = func(s string) (string, error) {
 		if s == "docker" {
@@ -297,15 +297,76 @@ func TestMissingRuntime(t *testing.T) {
 		}
 		return "/usr/bin/" + s, nil
 	}
-	_, _, err := e.m.Create(context.Background(), Input{Name: "x", Kind: "docker", Image: "nginx", ContainerPort: 80})
-	if err == nil || !strings.Contains(err.Error(), "Docker is not installed") {
-		t.Fatalf("got %v", err)
+	if _, _, err := e.m.Create(context.Background(), Input{Name: "x", Kind: "docker", Image: "nginx", ContainerPort: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.r.ran("install -y docker.io") {
+		t.Errorf("docker should be installed first: %v", e.r.cmds)
 	}
 	rs := e.m.Runtimes(context.Background())
 	for _, r := range rs {
 		if r.Name == "docker" && r.Installed {
-			t.Error("docker should show as missing")
+			t.Error("docker should show as missing in this fake")
 		}
+	}
+}
+
+func TestNodeInstalledAutomaticallyAndTooOld(t *testing.T) {
+	e := newEnv(t)
+	have := false
+	e.m.LookPath = func(s string) (string, error) {
+		if (s == "node" || s == "npm") && !have {
+			return "", os.ErrNotExist
+		}
+		return "/usr/bin/" + s, nil
+	}
+	e.r.reply = func(cmd string) (string, error) {
+		if strings.Contains(cmd, "install -y nodejs") {
+			have = true
+		}
+		if strings.HasSuffix(cmd, "node --version") {
+			return "v18.19.1\n", nil
+		}
+		return "", nil
+	}
+	if _, _, err := e.m.Create(context.Background(), Input{Name: "n1", Kind: "node", NodeMin: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.r.ran("setup_22.x") {
+		t.Errorf("NodeSource should be used: %v", e.r.cmds)
+	}
+	// Installed but too old: upgrade again.
+	e.r.cmds = nil
+	if _, _, err := e.m.Create(context.Background(), Input{Name: "n2", Kind: "node", NodeMin: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.r.ran("setup_22.x") {
+		t.Errorf("an old Node.js should be upgraded: %v", e.r.cmds)
+	}
+	// Old but no minimum asked: leave it alone.
+	e.r.cmds = nil
+	if _, _, err := e.m.Create(context.Background(), Input{Name: "n3", Kind: "node"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.r.ran("setup_22.x") {
+		t.Error("should not reinstall without a minimum")
+	}
+}
+
+func TestNodeFallsBackToDistroPackage(t *testing.T) {
+	e := newEnv(t)
+	e.r.reply = func(cmd string) (string, error) {
+		if strings.Contains(cmd, "setup_22.x") {
+			return "curl: (6) could not resolve host", errors.New("exit 6")
+		}
+		return "", nil
+	}
+	log, err := e.m.InstallRuntime(context.Background(), "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.r.ran("install -y nodejs npm") || !strings.Contains(log, "distribution package") {
+		t.Errorf("got %v", e.r.cmds)
 	}
 }
 
@@ -505,7 +566,7 @@ func TestInstallRuntime(t *testing.T) {
 	if _, err := e.m.InstallRuntime(context.Background(), "node"); err != nil {
 		t.Fatal(err)
 	}
-	if !e.r.ran("apt-get install -y nodejs npm") {
+	if !e.r.ran("install -y nodejs") {
 		t.Errorf("got %v", e.r.cmds)
 	}
 	if _, err := e.m.InstallRuntime(context.Background(), "docker"); err != nil || !e.r.ran("systemctl enable --now docker") {

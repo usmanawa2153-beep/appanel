@@ -57,6 +57,7 @@ type Server struct {
 	wp      *apps.WordPress
 	dep     *deploy.Manager
 	appBusy sync.Mutex
+	jobs    jobSet
 	wpBusy  sync.Mutex
 	restart func() // restarts the panel service; replaced in tests
 	fs      *files.FS

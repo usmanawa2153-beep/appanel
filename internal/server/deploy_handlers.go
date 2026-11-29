@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/usmanawa2153-beep/appanel/internal/databases"
 	"github.com/usmanawa2153-beep/appanel/internal/deploy"
 )
 
@@ -34,6 +36,9 @@ func (s *Server) registerDeploy(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/deploy", s.authed(s.handleDeployList))
 	mux.HandleFunc("POST /api/deploy", s.authed(s.handleDeployCreate))
 	mux.HandleFunc("POST /api/deploy-runtimes/{name}", s.authed(s.handleDeployRuntime))
+	mux.HandleFunc("GET /api/deploy-presets", s.authed(s.handleDeployPresets))
+	mux.HandleFunc("POST /api/deploy-presets/{id}", s.authed(s.handleDeployPreset))
+	mux.HandleFunc("GET /api/deploy-jobs/{id}", s.authed(s.handleJob))
 	mux.HandleFunc("GET /api/deploy/{id}", s.authed(s.handleDeployGet))
 	mux.HandleFunc("PUT /api/deploy/{id}", s.authed(s.handleDeployUpdate))
 	mux.HandleFunc("DELETE /api/deploy/{id}", s.authed(s.handleDeployDelete))
@@ -53,7 +58,27 @@ func (s *Server) handleDeployList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) busy(w http.ResponseWriter) {
+	writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
+}
+
 func (s *Server) handleDeployRuntime(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("async") == "1" {
+		name := r.PathValue("name")
+		who := userFrom(r).Username
+		j, ok := s.startJob("Install "+name, 20*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			logf("installing runtime %s requested by %s", name, who)
+			j.step("Installing " + name)
+			log, err := s.dep.InstallRuntime(ctx, name)
+			return map[string]any{"runtimes": s.dep.Runtimes(ctx)}, log, err
+		})
+		if !ok {
+			s.busy(w)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	if !s.appBusy.TryLock() {
 		writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
 		return
@@ -77,6 +102,24 @@ func (s *Server) handleDeployCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.OwnerID = userFrom(r).ID
+	if r.URL.Query().Get("async") == "1" {
+		who := userFrom(r).Username
+		j, ok := s.startJob("Deploy "+in.Name, 30*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			logf("deploying app %q (%s) requested by %s", in.Name, in.Kind, who)
+			j.step("Installing what the app needs, then downloading and starting it")
+			d, log, err := s.dep.Create(ctx, in)
+			if err != nil {
+				return nil, log, err
+			}
+			return map[string]any{"app": s.dep.View(ctx, d)}, log, nil
+		})
+		if !ok {
+			s.busy(w)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	if !s.appBusy.TryLock() {
 		writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
 		return
@@ -247,4 +290,99 @@ func (s *Server) handleDeployDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	logf("app %d removed by %s", id, userFrom(r).Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDeployPresets(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"presets": deploy.Presets()})
+}
+
+type presetReq struct {
+	Name   string            `json:"name"`
+	Domain string            `json:"domain"`
+	Values map[string]string `json:"values"`
+}
+
+// handleDeployPreset sets up a ready-made app end to end in the background:
+// runtimes, database, secrets, build, service and (optionally) the domain.
+func (s *Server) handleDeployPreset(w http.ResponseWriter, r *http.Request) {
+	p, ok := deploy.PresetByID(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "unknown app")
+		return
+	}
+	var req presetReq
+	if !decode(w, r, maxJSON, &req) {
+		return
+	}
+	req.Name = strings.ToLower(strings.TrimSpace(req.Name))
+	if req.Name == "" {
+		req.Name = p.ID
+	}
+	req.Domain = strings.ToLower(strings.TrimSpace(req.Domain))
+	owner, who := userFrom(r).ID, userFrom(r).Username
+	for _, d := range s.st.ListDeployments() {
+		if d.Name == req.Name {
+			writeErr(w, http.StatusConflict, "an app named "+req.Name+" already exists")
+			return
+		}
+	}
+	j, ok := s.startJob("Deploy "+p.Label, 45*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+		logf("one-click deploy %s as %q requested by %s", p.ID, req.Name, who)
+		var log strings.Builder
+		var pdb deploy.PresetDB
+		if p.NeedsMySQL {
+			j.step("Setting up MySQL")
+			if !s.db.Status(ctx, databases.MySQL).Installed {
+				out, err := s.db.Install(ctx, databases.MySQL)
+				log.WriteString(out + "\n")
+				if err != nil {
+					return nil, log.String(), errors.New("could not install MySQL: " + err.Error())
+				}
+			}
+			j.step("Creating the database")
+			dbName := strings.ReplaceAll(req.Name, "-", "_")
+			c, err := s.db.Create(ctx, databases.MySQL, dbName)
+			if errors.Is(err, databases.ErrExists) {
+				c, err = s.db.ResetPassword(ctx, databases.MySQL, dbName)
+			}
+			if err != nil {
+				return nil, log.String(), errors.New("could not create the database: " + err.Error())
+			}
+			pdb = deploy.PresetDB{Name: c.Name, User: c.User, Password: c.Password, Host: "127.0.0.1", Port: c.Port}
+			if pdb.Port == 0 {
+				pdb.Port = 3306
+			}
+		}
+		url := ""
+		if req.Domain != "" {
+			url = "https://" + req.Domain
+		}
+		in, err := s.dep.BuildInput(p, req.Name, url, req.Values, pdb)
+		if err != nil {
+			return nil, log.String(), err
+		}
+		in.OwnerID = owner
+		j.step("Installing Node.js if needed, downloading the code and building it (this takes a few minutes)")
+		d, out, err := s.dep.Create(ctx, in)
+		log.WriteString(out)
+		if err != nil {
+			return nil, log.String(), err
+		}
+		res := map[string]any{"after": p.AfterSetup, "id": d.ID}
+		if req.Domain != "" {
+			j.step("Adding the domain")
+			if _, err := s.dep.Attach(ctx, d.ID, req.Domain); err != nil {
+				res["warning"] = "The app is running but the domain could not be added: " + err.Error()
+			}
+		} else {
+			res["warning"] = "No domain yet. Add one on the app page, then set APP_URL under Environment to the same address."
+		}
+		res["app"] = s.dep.View(ctx, d)
+		return res, log.String(), nil
+	})
+	if !ok {
+		s.busy(w)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
 }

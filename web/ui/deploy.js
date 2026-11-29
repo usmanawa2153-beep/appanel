@@ -20,13 +20,39 @@ function parseEnv(text) {
   }
   return env;
 }
+
+/* Long tasks run as background jobs on the server (a single request would be
+   cut off by proxies after about 100 seconds), so poll until the job ends. */
+async function runJob(path, payload, onTick) {
+  const { job } = await api.post(path + (path.includes("?") ? "&" : "?") + "async=1", payload || {});
+  const t0 = Date.now();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let j;
+    try { j = await api.get("api/deploy-jobs/" + job); }
+    catch (x) { if (x.status === 404) throw new Error("The panel restarted while this was running. Check the app list."); continue; }
+    if (onTick) onTick(j, Math.round((Date.now() - t0) / 1000));
+    if (j.state === "running") continue;
+    if (j.state === "failed") { const e = new Error(j.error || "Failed"); e.log = j.log; throw e; }
+    return j.result || {};
+  }
+}
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const lastStep = (j, s) => `${(j.steps && j.steps[j.steps.length - 1]) || "Working"}… ${mmss(s)}`;
 const envText = (env) => Object.keys(env).sort().map((k) => `${k}=${env[k]}`).join("\n");
+
+function showFailure(title, x) {
+  ui.modal({ title, body: h("div", {}, h("div", { class: "msg err" }, x.message), x.log ? h("pre", { class: "log" }, x.log) : null),
+    actions: (close) => [h("button", { class: "btn primary", onclick: () => close(null) }, "Close")] });
+}
 
 /* ---- list ---- */
 function deployListView(view) {
   const body = h("div");
   view.append(ui.pageHead("App deploy", "Run Node.js, Python and Docker apps. They restart on their own if they crash.",
-    h("button", { class: "btn primary", onclick: () => newAppDialog(load) }, icon("zap", "sm"), "New app")), body);
+    h("div", { class: "row" },
+      h("button", { class: "btn", onclick: () => oneClickDialog(load) }, icon("zap", "sm"), "One-click apps"),
+      h("button", { class: "btn primary", onclick: () => newAppDialog(load) }, "New app"))), body);
 
   async function load() {
     let data;
@@ -38,9 +64,9 @@ function deployListView(view) {
         r.installed ? h("span", { class: "chip ok" }, "Ready")
           : h("button", { class: "btn sm", onclick: async (e) => {
             if (!(await ui.confirm(`Install ${r.label} with apt? This can take a few minutes.`, { ok: "Install", danger: false }))) return;
-            const b = e.currentTarget; b.disabled = true; ui.toast(`Installing ${r.label}…`, "info");
-            try { await api.post("api/deploy-runtimes/" + r.name); ui.toast(`${r.label} installed`); load(); }
-            catch (x) { ui.toast(x.message, "err"); b.disabled = false; }
+            const b = e.currentTarget; b.disabled = true; b.textContent = "Installing…";
+            try { await runJob("api/deploy-runtimes/" + r.name, {}, (j, s) => { b.textContent = "Installing… " + mmss(s); }); ui.toast(`${r.label} installed`); load(); }
+            catch (x) { b.disabled = false; b.textContent = "Install"; showFailure(`Could not install ${r.label}`, x); }
           } }, "Install")))));
     const apps = data.apps.length
       ? h("div", { class: "card flush" }, h("div", { class: "card-head" }, h("h2", {}, "Your apps")),
@@ -56,6 +82,46 @@ function deployListView(view) {
   body.append(ui.skeleton(3));
   load();
   state.timer = setInterval(load, 8000);
+}
+
+/* ---- one-click apps ---- */
+async function oneClickDialog(done) {
+  let presets;
+  try { presets = (await api.get("api/deploy-presets")).presets; } catch (x) { ui.toast(x.message, "err"); return; }
+  const p = presets[0];
+  const field = (label, el, hint) => h("label", { class: "field" }, h("span", {}, label), el, hint ? h("small", { class: "muted" }, hint) : null);
+  const name = h("input", { type: "text", value: p.id, autocomplete: "off", spellcheck: "false" });
+  const domain = h("input", { type: "text", placeholder: "go.example.com", autocomplete: "off", spellcheck: "false" });
+  const inputs = p.fields.map((f) => ({ f, el: h("input", { type: f.secret ? "password" : "text", autocomplete: "off" }) }));
+  const err = h("div", { class: "msg err", hidden: true });
+  const logBox = h("pre", { class: "log", hidden: true });
+  return ui.modal({
+    title: p.label, wide: true,
+    body: h("div", {}, h("p", { class: "muted" }, p.about),
+      field("App name", name, "Used for the folder, the service and the database."),
+      field("Domain", domain, "Optional now. Needs a DNS record pointing at this server."),
+      h("h3", {}, "Your settings"),
+      h("p", { class: "muted" }, "Only these are asked. The database, the secret key, the address and the upload folder are created for you."),
+      inputs.map(({ f, el }) => field(f.label + (f.required ? "" : " (optional)"), el, f.help)), err, logBox),
+    actions: (close) => {
+      const go2 = h("button", { class: "btn primary", onclick: async () => {
+        err.hidden = true; logBox.hidden = true;
+        const values = {}; inputs.forEach(({ f, el }) => { if (el.value.trim()) values[f.key] = el.value.trim(); });
+        go2.disabled = true; go2.textContent = "Starting…";
+        try {
+          const r = await runJob("api/deploy-presets/" + p.id, { name: name.value, domain: domain.value, values }, (j, s) => { go2.textContent = lastStep(j, s); });
+          close(true); done();
+          ui.modal({ title: p.label + " is running", body: h("div", {}, h("p", {}, r.after || ""), r.warning ? h("div", { class: "msg warn" }, r.warning) : null),
+            actions: (c2) => [h("button", { class: "btn primary", onclick: () => { c2(null); if (r.id) go("/deploy/" + r.id); } }, "Open the app")] });
+        } catch (x) {
+          err.textContent = x.message; err.hidden = false;
+          if (x.log) { logBox.textContent = x.log; logBox.hidden = false; }
+          go2.disabled = false; go2.textContent = "Deploy";
+        }
+      } }, "Deploy");
+      return [h("button", { class: "btn", onclick: () => close(null) }, "Cancel"), go2];
+    },
+  });
 }
 
 /* ---- new app ---- */
@@ -101,7 +167,10 @@ function newAppDialog(done) {
         if (kind === "docker") Object.assign(payload, { image: f.image.value, container_port: Number(f.cport.value) || 0, data_path: f.data.value });
         else Object.assign(payload, { repo: f.repo.value, branch: f.branch.value, install_cmd: f.install.value, start_cmd: f.start.value });
         go2.disabled = true; go2.textContent = "Deploying…";
-        try { const r = await api.post("api/deploy", payload); ui.toast("App deployed"); close(true); done(); go("/deploy/" + r.app.id); }
+        try {
+          const r = await runJob("api/deploy", payload, (j, sec) => { go2.textContent = lastStep(j, sec); });
+          ui.toast("App deployed"); close(true); done(); go("/deploy/" + r.app.id);
+        }
         catch (x) {
           err.textContent = x.message; err.hidden = false;
           if (x.log) { logBox.textContent = x.log; logBox.hidden = false; }

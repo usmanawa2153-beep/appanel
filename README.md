@@ -31,6 +31,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | One-click WordPress: new site + database + user, checksum-verified download, wp-config with fresh salts, automatic setup (WP-CLI), optional HTTPS; rolls back if anything fails | done |
 | WordPress manager: change any user's password (or generate one), install, update, activate and delete plugins and themes from WordPress.org, site settings, permalinks, maintenance mode, core updates, cache flush | done |
 | App deploy and process manager: run Node.js and Python apps as systemd services (own unprivileged user, restart on crash) or Docker containers; Git deploy, env variables, live logs, start/stop/redeploy, publish on a domain through Nginx | done |
+| One-click apps and automatic runtimes: Node.js 22, Git, Python and Docker are installed when an app needs them; installs run as background jobs (no proxy timeouts); the Nexishare preset also creates the MySQL database, the secret key and all settings | done |
 | Two-factor sign-in (TOTP) with a QR code to scan, or a setup key | done |
 | Redesigned interface: grouped sidebar, health checklist dashboard, dialogs and toasts instead of browser pop-ups, Ctrl+K quick jump, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |
