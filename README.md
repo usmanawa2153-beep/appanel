@@ -34,6 +34,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | One-click apps and automatic runtimes: Node.js 22, Git, Python and Docker are installed when an app needs them; installs run as background jobs (no proxy timeouts); the Nexishare preset also creates the MySQL database, the secret key and all settings | done |
 | Activity tab: every install and deploy (Node.js, MySQL, PHP/WordPress, apps) streams its commands and downloads live, with running/done/failed history | done |
 | Alerts: Telegram and email notices for high CPU/memory/disk, expiring SSL, failing apps and failed backups, with a reminder interval and "back to normal" messages; test buttons for each channel | done |
+| Public REST API with API keys (full or read-only, shown once, stored as hashes; keys cannot touch passwords, 2FA, keys, alert settings, updates or the terminal) and a remote CLI: `appanel connect`, `status`, `sites`, `apps restart NAME`, `api /path` | done |
 | Two-factor sign-in (TOTP) with a QR code to scan, or a setup key | done |
 | Redesigned interface: grouped sidebar, health checklist dashboard, dialogs and toasts instead of browser pop-ups, Ctrl+K quick jump, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |

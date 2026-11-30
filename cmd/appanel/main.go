@@ -43,6 +43,12 @@ Usage:
   appanel path show | set /your-secret-path | set --random
   appanel backup-all [--keep N]
   appanel info
+
+Remote control (needs an API key from the panel, page "API"):
+  appanel connect --url https://host/secret-path --key apk_… [--insecure]
+  appanel status | sites | jobs
+  appanel apps [start|stop|restart|redeploy NAME]
+  appanel api [-X METHOD] [-d JSON] /api/path     any panel API call
   appanel version
 
 Data directory: $APPANEL_DATA (default /var/lib/appanel as root, ~/.appanel otherwise)
@@ -73,6 +79,12 @@ func main() {
 		err = cmdBackupAll(os.Args[2:])
 	case "info":
 		err = cmdInfo(os.Args[2:])
+	case "connect":
+		err = cmdConnect(os.Args[2:])
+	case "api":
+		err = cmdAPI(os.Args[2:])
+	case "status", "sites", "apps", "jobs":
+		err = cmdCtl(os.Args[1], os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println("appanel", version)
 	case "help", "--help", "-h":

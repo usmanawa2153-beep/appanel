@@ -35,6 +35,7 @@ type data struct {
 	Sites       []Site       `json:"sites"`
 	CronJobs    []CronJob    `json:"cron_jobs"`
 	Deployments []Deployment `json:"deployments"`
+	APIKeys     []APIKey     `json:"api_keys"`
 	Settings    Settings     `json:"settings"`
 }
 

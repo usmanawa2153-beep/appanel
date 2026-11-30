@@ -27,6 +27,16 @@ func tokenFrom(r *http.Request) string {
 // which this server never approves).
 func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A script or the CLI sends "Authorization: Bearer apk_…". That needs no
+		// CSRF header, because a browser never attaches it by itself.
+		if tok := bearerFrom(r); tok != "" {
+			u, ok := s.keyAuth(w, r, tok)
+			if !ok {
+				return
+			}
+			next(w, withUser(r, u))
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(csrfHeader) != "1" {
 			writeErr(w, http.StatusForbidden, "missing CSRF header")
 			return
