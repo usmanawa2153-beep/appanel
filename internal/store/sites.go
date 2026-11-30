@@ -46,6 +46,7 @@ type Settings struct {
 	// CloudflareToken is never sent to the browser.
 	CloudflareToken string      `json:"cloudflare_token,omitempty"`
 	Alerts          AlertConfig `json:"alerts"`
+	AI              AIConfig    `json:"ai"`
 }
 
 // Settings returns the panel settings.
@@ -219,4 +220,19 @@ func (c AlertConfig) Repeat() time.Duration {
 		return 6 * time.Hour
 	}
 	return time.Duration(c.RepeatHours) * time.Hour
+}
+
+// AI providers.
+const (
+	AIAnthropic = "anthropic"
+	AIOpenAI    = "openai"
+	AICustom    = "custom" // any server with an OpenAI-style chat API
+)
+
+// AIConfig is the assistant's provider. The key is never sent to the browser.
+type AIConfig struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	BaseURL  string `json:"base_url,omitempty"`
+	APIKey   string `json:"api_key,omitempty"`
 }

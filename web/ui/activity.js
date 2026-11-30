@@ -40,7 +40,8 @@ function activityDetail(view, id) {
     try { j = await api.get("api/jobs/" + id); }
     catch (x) { head.replaceChildren(h("div", { class: "msg err" }, x.status === 404 ? "This job is gone (the panel restarted or it is older than an hour)." : x.message)); return; }
     head.replaceChildren(...[ui.pageHead(j.title, `Started ${new Date(j.started).toLocaleTimeString()}, ${jobTime(j)}`, jobChip(j)),
-      j.error ? h("div", { class: "msg err" }, j.error) : null].filter(Boolean));
+      j.error ? h("div", { class: "msg err" }, j.error) : null,
+      j.state === "failed" ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { state.askJob = j.id; go("/assistant"); } }, icon("wrench", "sm"), "Ask the assistant why")) : null].filter(Boolean));
     steps.replaceChildren(...(j.steps || []).map((s, i) => h("div", {}, (i === j.steps.length - 1 && j.state === "running" ? "▶ " : "✓ ") + s)));
     showLog(pre, j.log || "Waiting for output…");
     if (j.state === "running") state.timer = setTimeout(tick, 1000);

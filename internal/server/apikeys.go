@@ -36,6 +36,7 @@ var sessionOnly = map[string]bool{
 	"POST /api/2fa/setup": true, "POST /api/2fa/enable": true, "POST /api/2fa/disable": true,
 	"GET /api/terminal": true, "POST /api/update/apply": true,
 	"PUT /api/settings": true, "PUT /api/alerts": true, "POST /api/alerts/test/{channel}": true,
+	"GET /api/ai": true, "PUT /api/ai": true, "POST /api/ai/test": true, "POST /api/ai/chat": true,
 	"GET /api/keys": true, "POST /api/keys": true, "DELETE /api/keys/{id}": true,
 }
 

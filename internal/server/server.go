@@ -176,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerDeploy(mux)
 	s.registerAlerts(mux)
 	s.registerKeys(mux)
+	s.registerAI(mux)
 	mux.HandleFunc("GET /api/update", s.authed(s.handleUpdateCheck))
 	mux.HandleFunc("POST /api/update/apply", s.authed(s.handleUpdateApply))
 	mux.HandleFunc("POST /api/panel/domain", s.authed(s.handlePanelDomainSet))

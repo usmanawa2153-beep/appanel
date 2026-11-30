@@ -142,7 +142,7 @@ function loginView() {
 const NAV = [
   ["Overview", [["/dashboard", "Dashboard", "dashboard"]]],
   ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/activity", "Activity", "clock"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
-  ["Server", [["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
+  ["Server", [["/assistant", "Assistant", "wrench"], ["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
   ["Panel", [["/alerts", "Alerts", "alert"], ["/api-keys", "API", "key"], ["/settings", "Settings", "settings"]]],
 ];
 
@@ -190,6 +190,7 @@ function shell() {
   else if (path.startsWith("/backups")) backupsView(view);
   else if (path.startsWith("/cron")) cronView(view);
   else if (path.startsWith("/firewall")) firewallView(view);
+  else if (path.startsWith("/assistant")) assistantView(view);
   else if (path.startsWith("/alerts")) alertsView(view);
   else if (path.startsWith("/api-keys")) apiView(view);
   else if (path.startsWith("/settings")) settingsView(view);
