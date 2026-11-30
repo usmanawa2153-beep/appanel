@@ -23,6 +23,25 @@ func (s *Server) handleWordPressInstall(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if r.URL.Query().Get("async") == "1" {
+		who := userFrom(r).Username
+		j, ok := s.startJob("WordPress on "+in.Domain, 30*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			logf("wordpress install on %q requested by %s", in.Domain, who)
+			j.step("Installing WordPress on " + in.Domain)
+			res, err := s.wp.Install(ctx, in)
+			if err != nil {
+				return nil, res.Log, err
+			}
+			logf("wordpress installed on %s", in.Domain)
+			return res, res.Log, nil
+		})
+		if !ok {
+			writeErr(w, http.StatusConflict, "another app is being installed; wait for it to finish")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	// One install at a time: they share apt, the database server and Nginx.
 	if !s.appBusy.TryLock() {
 		writeErr(w, http.StatusConflict, "another app is being installed; wait for it to finish")

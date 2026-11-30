@@ -22,15 +22,16 @@ function parseEnv(text) {
 }
 
 /* Long tasks run as background jobs on the server (a single request would be
-   cut off by proxies after about 100 seconds), so poll until the job ends. */
+   cut off by proxies after about 100 seconds), so poll until the job ends.
+   onTick(job, seconds) gets the live log in job.log. */
 async function runJob(path, payload, onTick) {
   const { job } = await api.post(path + (path.includes("?") ? "&" : "?") + "async=1", payload || {});
   const t0 = Date.now();
   for (;;) {
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 1500));
     let j;
-    try { j = await api.get("api/deploy-jobs/" + job); }
-    catch (x) { if (x.status === 404) throw new Error("The panel restarted while this was running. Check the app list."); continue; }
+    try { j = await api.get("api/jobs/" + job); }
+    catch (x) { if (x.status === 404) throw new Error("The panel restarted while this was running. Check the Activity tab."); continue; }
     if (onTick) onTick(j, Math.round((Date.now() - t0) / 1000));
     if (j.state === "running") continue;
     if (j.state === "failed") { const e = new Error(j.error || "Failed"); e.log = j.log; throw e; }
@@ -39,6 +40,12 @@ async function runJob(path, payload, onTick) {
 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const lastStep = (j, s) => `${(j.steps && j.steps[j.steps.length - 1]) || "Working"}… ${mmss(s)}`;
+/* Shows the live log in a <pre>, following the end unless the reader scrolled up. */
+function showLog(pre, text) {
+  const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  pre.hidden = !text; pre.textContent = text || "";
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
 const envText = (env) => Object.keys(env).sort().map((k) => `${k}=${env[k]}`).join("\n");
 
 function showFailure(title, x) {
@@ -64,9 +71,7 @@ function deployListView(view) {
         r.installed ? h("span", { class: "chip ok" }, "Ready")
           : h("button", { class: "btn sm", onclick: async (e) => {
             if (!(await ui.confirm(`Install ${r.label} with apt? This can take a few minutes.`, { ok: "Install", danger: false }))) return;
-            const b = e.currentTarget; b.disabled = true; b.textContent = "Installing…";
-            try { await runJob("api/deploy-runtimes/" + r.name, {}, (j, s) => { b.textContent = "Installing… " + mmss(s); }); ui.toast(`${r.label} installed`); load(); }
-            catch (x) { b.disabled = false; b.textContent = "Install"; showFailure(`Could not install ${r.label}`, x); }
+            watchModal(`Install ${r.label}`, (tick) => runJob("api/deploy-runtimes/" + r.name, {}, tick), load);
           } }, "Install")))));
     const apps = data.apps.length
       ? h("div", { class: "card flush" }, h("div", { class: "card-head" }, h("h2", {}, "Your apps")),
@@ -109,7 +114,7 @@ async function oneClickDialog(done) {
         const values = {}; inputs.forEach(({ f, el }) => { if (el.value.trim()) values[f.key] = el.value.trim(); });
         go2.disabled = true; go2.textContent = "Starting…";
         try {
-          const r = await runJob("api/deploy-presets/" + p.id, { name: name.value, domain: domain.value, values }, (j, s) => { go2.textContent = lastStep(j, s); });
+          const r = await runJob("api/deploy-presets/" + p.id, { name: name.value, domain: domain.value, values }, (j, s) => { go2.textContent = lastStep(j, s); showLog(logBox, j.log); });
           close(true); done();
           ui.modal({ title: p.label + " is running", body: h("div", {}, h("p", {}, r.after || ""), r.warning ? h("div", { class: "msg warn" }, r.warning) : null),
             actions: (c2) => [h("button", { class: "btn primary", onclick: () => { c2(null); if (r.id) go("/deploy/" + r.id); } }, "Open the app")] });
@@ -168,7 +173,7 @@ function newAppDialog(done) {
         else Object.assign(payload, { repo: f.repo.value, branch: f.branch.value, install_cmd: f.install.value, start_cmd: f.start.value });
         go2.disabled = true; go2.textContent = "Deploying…";
         try {
-          const r = await runJob("api/deploy", payload, (j, sec) => { go2.textContent = lastStep(j, sec); });
+          const r = await runJob("api/deploy", payload, (j, sec) => { go2.textContent = lastStep(j, sec); showLog(logBox, j.log); });
           ui.toast("App deployed"); close(true); done(); go("/deploy/" + r.app.id);
         }
         catch (x) {

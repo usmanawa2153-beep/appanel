@@ -44,6 +44,21 @@ func (s *Server) handleDBInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("async") == "1" {
+		who := userFrom(r).Username
+		j, ok := s.startJob("Install "+e, 20*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			logf("database server %s install requested by %s", e, who)
+			j.step("Installing the " + e + " server")
+			out, err := s.db.Install(ctx, e)
+			return map[string]any{"ok": true, "log": out}, out, err
+		})
+		if !ok {
+			writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	logf("database server %s install requested by %s", e, userFrom(r).Username)

@@ -39,6 +39,8 @@ func (s *Server) registerDeploy(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/deploy-presets", s.authed(s.handleDeployPresets))
 	mux.HandleFunc("POST /api/deploy-presets/{id}", s.authed(s.handleDeployPreset))
 	mux.HandleFunc("GET /api/deploy-jobs/{id}", s.authed(s.handleJob))
+	mux.HandleFunc("GET /api/jobs/{id}", s.authed(s.handleJob))
+	mux.HandleFunc("GET /api/jobs", s.authed(s.handleJobs))
 	mux.HandleFunc("GET /api/deploy/{id}", s.authed(s.handleDeployGet))
 	mux.HandleFunc("PUT /api/deploy/{id}", s.authed(s.handleDeployUpdate))
 	mux.HandleFunc("DELETE /api/deploy/{id}", s.authed(s.handleDeployDelete))

@@ -141,7 +141,7 @@ function loginView() {
 /* ---- shell ---- */
 const NAV = [
   ["Overview", [["/dashboard", "Dashboard", "dashboard"]]],
-  ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
+  ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/activity", "Activity", "clock"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
   ["Server", [["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
   ["Panel", [["/settings", "Settings", "settings"]]],
 ];
@@ -183,6 +183,7 @@ function shell() {
   else if (path.startsWith("/wordpress")) wordpressView(view, Number(path.split("/")[2]));
   else if (path.startsWith("/terminal")) terminalView(view);
   else if (path.startsWith("/deploy")) deployView(view, Number(path.split("/")[2]) || 0);
+  else if (path.startsWith("/activity")) activityView(view, path.split("/")[2] || "");
   else if (path.startsWith("/apps")) appsView(view);
   else if (path.startsWith("/dns")) dnsView(view);
   else if (path.startsWith("/databases")) databasesView(view);
@@ -544,7 +545,10 @@ function databasesView(view) {
       if (!en.installed) {
         const b = h("button", { class: "btn primary", onclick: async () => {
           b.disabled = true; say("Installing " + LABEL[en.engine] + ", this can take a few minutes…", true);
-          try { const r = await api.post("api/databases/" + en.engine + "/install"); say("Installed.", true, r.log); load(); }
+          try {
+            const r = await runJob("api/databases/" + en.engine + "/install", {}, (j, sec) => say(lastStep(j, sec), true, j.log));
+            say("Installed.", true, r.log); load();
+          }
           catch (x) { say(x.message, false, x.log); } finally { b.disabled = false; }
         } }, "Install " + LABEL[en.engine]);
         card.append(h("p", { class: "muted" }, "Not installed."), b);
@@ -677,8 +681,13 @@ function appsView(view) {
     h("p", { class: "muted" }, "Creates a new website, a database and a user, downloads and checks WordPress, and sets it up. The domain's A record should already point to this server (DNS tab) so HTTPS can be issued. Installing Nginx, PHP and MariaDB for the first time can take a few minutes."),
     h("form", { onsubmit: async (e) => {
       e.preventDefault(); btn.disabled = true; resultBox.replaceChildren();
-      notice.replaceChildren(h("div", { class: "msg ok" }, "Installing… this can take several minutes. Keep this page open."));
-      try { const r = await api.post("api/apps/wordpress", { domain: dom.value, title: title.value, admin_user: user.value, admin_email: mail.value, ssl: ssl.checked }); notice.replaceChildren(); show(r); }
+      const livePre = h("pre", { class: "log live", hidden: true }), liveMsg = h("div", { class: "msg ok" }, "Installing… follow it live below, or in the Activity tab.");
+      notice.replaceChildren(liveMsg, livePre);
+      try {
+        const r = await runJob("api/apps/wordpress", { domain: dom.value, title: title.value, admin_user: user.value, admin_email: mail.value, ssl: ssl.checked },
+          (j, sec) => { liveMsg.textContent = lastStep(j, sec); showLog(livePre, j.log); });
+        notice.replaceChildren(); show(r);
+      }
       catch (x) { notice.replaceChildren(h("div", { class: "msg err" }, x.message), x.log ? h("pre", { class: "log" }, x.log) : null); }
       finally { btn.disabled = false; }
     } },

@@ -354,3 +354,4 @@ svg.qr { display: block; width: 220px; height: 220px; margin: 12px 0; border: 1p
 /* compact controls inside card headers */
 .card-head select, .card-head input { width: auto; min-width: 0; }
 .card-head .row { flex-wrap: wrap; justify-content: flex-end; }
+pre.log.live { max-height: 62vh; min-height: 200px; }
