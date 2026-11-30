@@ -12,9 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/usmanawa2153-beep/appanel/internal/alerts"
 	"github.com/usmanawa2153-beep/appanel/internal/auth"
 	"github.com/usmanawa2153-beep/appanel/internal/backups"
 	"github.com/usmanawa2153-beep/appanel/internal/config"
@@ -283,6 +285,13 @@ func cmdBackupAll(args []string) error {
 		fmt.Println("problem:", p)
 	}
 	if len(problems) > 0 {
+		if st.Settings().Alerts.BackupFail {
+			host, _ := os.Hostname()
+			text := fmt.Sprintf("%d problem(s) during the nightly backup:\n- %s", len(problems), strings.Join(problems, "\n- "))
+			if err := alerts.NewEngine(st, alerts.Sources{}, host).Notify(context.Background(), "⚠ Backup failed", text); err != nil {
+				fmt.Println("could not send the alert:", err)
+			}
+		}
 		return fmt.Errorf("%d problem(s)", len(problems))
 	}
 	return nil

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/usmanawa2153-beep/appanel/internal/alerts"
 	"github.com/usmanawa2153-beep/appanel/internal/apps"
 	"github.com/usmanawa2153-beep/appanel/internal/auth"
 	"github.com/usmanawa2153-beep/appanel/internal/backups"
@@ -58,6 +59,7 @@ type Server struct {
 	dep     *deploy.Manager
 	appBusy sync.Mutex
 	jobs    jobSet
+	al      *alerts.Engine
 	wpBusy  sync.Mutex
 	restart func() // restarts the panel service; replaced in tests
 	fs      *files.FS
@@ -79,7 +81,7 @@ func New(cfg *config.Config, st *store.Store, ui fs.FS, version string) (*Server
 	}
 	dbm := databases.NewManager()
 	sm := sites.NewManager(st)
-	return &Server{
+	srv := &Server{
 		cfg:     cfg,
 		st:      st,
 		sess:    auth.NewSessions(time.Duration(cfg.SessionHours) * time.Hour),
@@ -101,7 +103,9 @@ func New(cfg *config.Config, st *store.Store, ui fs.FS, version string) (*Server
 		up:      updater.New(version),
 		restart: restartService,
 		dummy:   dummy,
-	}, nil
+	}
+	srv.al = srv.newAlerts()
+	return srv, nil
 }
 
 // Handler returns the root handler.
@@ -170,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/wordpress", s.authed(s.handleWordPressInstall))
 	s.registerWordPress(mux)
 	s.registerDeploy(mux)
+	s.registerAlerts(mux)
 	mux.HandleFunc("GET /api/update", s.authed(s.handleUpdateCheck))
 	mux.HandleFunc("POST /api/update/apply", s.authed(s.handleUpdateApply))
 	mux.HandleFunc("POST /api/panel/domain", s.authed(s.handlePanelDomainSet))
@@ -215,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 // Run starts background samplers and serves until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
 	s.sys.Start(ctx)
+	go s.al.Run(ctx)
 	srv := &http.Server{
 		Addr:              s.cfg.Addr(),
 		Handler:           s.Handler(),

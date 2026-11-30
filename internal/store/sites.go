@@ -44,7 +44,8 @@ func (s Site) Names() []string { return append([]string{s.Domain}, s.Aliases...)
 type Settings struct {
 	ACMEEmail string `json:"acme_email,omitempty"`
 	// CloudflareToken is never sent to the browser.
-	CloudflareToken string `json:"cloudflare_token,omitempty"`
+	CloudflareToken string      `json:"cloudflare_token,omitempty"`
+	Alerts          AlertConfig `json:"alerts"`
 }
 
 // Settings returns the panel settings.
@@ -179,4 +180,43 @@ func (s *Store) DeleteSite(id int64) error {
 		}
 	}
 	return ErrNotFound
+}
+
+// AlertConfig holds the notification channels and the rules. The token and
+// the SMTP password are never sent back to the browser.
+type AlertConfig struct {
+	TelegramToken  string `json:"telegram_token,omitempty"`
+	TelegramChatID string `json:"telegram_chat_id,omitempty"`
+
+	SMTPHost     string `json:"smtp_host,omitempty"`
+	SMTPPort     int    `json:"smtp_port,omitempty"`
+	SMTPSecurity string `json:"smtp_security,omitempty"` // starttls, ssl or none
+	SMTPUser     string `json:"smtp_user,omitempty"`
+	SMTPPass     string `json:"smtp_pass,omitempty"`
+	EmailFrom    string `json:"email_from,omitempty"`
+	EmailTo      string `json:"email_to,omitempty"`
+
+	CPUPercent  int  `json:"cpu_percent"`  // 0 = off
+	MemPercent  int  `json:"mem_percent"`  // 0 = off
+	DiskPercent int  `json:"disk_percent"` // 0 = off
+	SSLDays     int  `json:"ssl_days"`     // 0 = off
+	AppDown     bool `json:"app_down"`
+	BackupFail  bool `json:"backup_fail"`
+	RepeatHours int  `json:"repeat_hours"` // remind again after this many hours (default 6)
+}
+
+// TelegramReady reports whether Telegram is fully set up.
+func (c AlertConfig) TelegramReady() bool { return c.TelegramToken != "" && c.TelegramChatID != "" }
+
+// EmailReady reports whether email is fully set up.
+func (c AlertConfig) EmailReady() bool {
+	return c.SMTPHost != "" && c.SMTPPort > 0 && c.EmailTo != "" && (c.EmailFrom != "" || c.SMTPUser != "")
+}
+
+// Repeat is how long to wait before reminding about a problem that persists.
+func (c AlertConfig) Repeat() time.Duration {
+	if c.RepeatHours <= 0 {
+		return 6 * time.Hour
+	}
+	return time.Duration(c.RepeatHours) * time.Hour
 }

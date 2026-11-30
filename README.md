@@ -33,6 +33,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | App deploy and process manager: run Node.js and Python apps as systemd services (own unprivileged user, restart on crash) or Docker containers; Git deploy, env variables, live logs, start/stop/redeploy, publish on a domain through Nginx | done |
 | One-click apps and automatic runtimes: Node.js 22, Git, Python and Docker are installed when an app needs them; installs run as background jobs (no proxy timeouts); the Nexishare preset also creates the MySQL database, the secret key and all settings | done |
 | Activity tab: every install and deploy (Node.js, MySQL, PHP/WordPress, apps) streams its commands and downloads live, with running/done/failed history | done |
+| Alerts: Telegram and email notices for high CPU/memory/disk, expiring SSL, failing apps and failed backups, with a reminder interval and "back to normal" messages; test buttons for each channel | done |
 | Two-factor sign-in (TOTP) with a QR code to scan, or a setup key | done |
 | Redesigned interface: grouped sidebar, health checklist dashboard, dialogs and toasts instead of browser pop-ups, Ctrl+K quick jump, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |
@@ -136,6 +137,7 @@ internal/dns/       Cloudflare API client
 internal/updater/   release check and self-update
 internal/apps/      one-click apps (WordPress)
 internal/deploy/    Node/Python/Docker app deploy and process manager
+internal/alerts/    Telegram and email alerts (rules, sender, watcher)
 internal/qr/        QR code encoder for 2FA setup
 internal/cron/      cron jobs rendered into /etc/cron.d
 internal/databases/ MariaDB/MySQL and PostgreSQL management

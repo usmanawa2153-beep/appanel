@@ -139,7 +139,7 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; word-break: break-word; 
 .btn:disabled { opacity: .5; cursor: default; transform: none; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
-input[type=text], input[type=password], input[type=search], input[type=email], textarea, select {
+input[type=text], input[type=password], input[type=search], input[type=email], input[type=number], textarea, select {
   width: 100%; min-height: 38px; padding: 7px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   background: var(--surface); outline: none; transition: border-color .12s, box-shadow .12s;
 }
@@ -355,3 +355,5 @@ svg.qr { display: block; width: 220px; height: 220px; margin: 12px 0; border: 1p
 .card-head select, .card-head input { width: auto; min-width: 0; }
 .card-head .row { flex-wrap: wrap; justify-content: flex-end; }
 pre.log.live { max-height: 62vh; min-height: 200px; }
+
+.row input[type=number] { width: 84px; }
