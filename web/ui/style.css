@@ -429,3 +429,6 @@ pre.log.live { max-height: 62vh; min-height: 200px; }
 .dbgrid td.null { color: var(--muted); font-style: italic; }
 
 .card.setup { margin-bottom: 14px; }
+.empty .row { justify-content: center; }
+.card code, .card .mono { overflow-wrap: anywhere; word-break: break-word; }
+.card p { overflow-wrap: anywhere; }
