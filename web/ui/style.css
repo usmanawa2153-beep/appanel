@@ -365,3 +365,7 @@ pre.log.live { max-height: 62vh; min-height: 200px; }
 .ai-text { margin: 0 0 8px; white-space: pre-wrap; line-height: 1.55; }
 .codebox { position: relative; }
 .codebox .btn { position: absolute; top: 18px; right: 8px; }
+
+.grid-scroll { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.dbgrid td, .dbgrid th { padding: 8px 12px; text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.dbgrid td.null { color: var(--muted); font-style: italic; }

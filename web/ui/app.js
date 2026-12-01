@@ -186,6 +186,7 @@ function shell() {
   else if (path.startsWith("/activity")) activityView(view, path.split("/")[2] || "");
   else if (path.startsWith("/apps")) appsView(view);
   else if (path.startsWith("/dns")) dnsView(view);
+  else if (path.startsWith("/databases/")) { const [, , e, n] = path.split("/"); dbBrowserView(view, e, n); }
   else if (path.startsWith("/databases")) databasesView(view);
   else if (path.startsWith("/backups")) backupsView(view);
   else if (path.startsWith("/cron")) cronView(view);
@@ -569,6 +570,7 @@ function databasesView(view) {
         h("tbody", {}, en.databases.map((db) => h("tr", {},
           h("td", { class: "name mono" }, db.name), h("td", { class: "muted" }, human(db.bytes)),
           h("td", { class: "act" }, h("div", { class: "row" },
+            h("button", { class: "btn sm", onclick: () => go("/databases/" + en.engine + "/" + db.name) }, "Browse"),
             h("button", { class: "btn sm", onclick: async () => {
               if (!await ui.confirm(`Set a new password for user "${db.name}"? Apps using the old one will stop working.`)) return;
               try { showSecret(await api.post("api/databases/" + en.engine + "/" + db.name + "/password")); } catch (x) { say(x.message); }

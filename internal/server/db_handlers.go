@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/usmanawa2153-beep/appanel/internal/databases"
@@ -120,5 +122,68 @@ func (s *Server) handleDBPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logf("database %s/%s password reset by %s", e, r.PathValue("name"), userFrom(r).Username)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) registerDBBrowse(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/databases/{engine}/{name}/tables", s.authed(s.handleDBTables))
+	mux.HandleFunc("GET /api/databases/{engine}/{name}/tables/{table}", s.authed(s.handleDBRows))
+	mux.HandleFunc("POST /api/databases/{engine}/{name}/query", s.authed(s.handleDBQuery))
+}
+
+func (s *Server) handleDBTables(w http.ResponseWriter, r *http.Request) {
+	e, ok := dbEngine(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	t, err := s.db.Tables(ctx, e, r.PathValue("name"))
+	if err != nil {
+		s.dbErr(w, err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tables": t})
+}
+
+func (s *Server) handleDBRows(w http.ResponseWriter, r *http.Request) {
+	e, ok := dbEngine(w, r)
+	if !ok {
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := s.db.Browse(ctx, e, r.PathValue("name"), r.PathValue("table"), page)
+	if err != nil {
+		s.dbErr(w, err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDBQuery(w http.ResponseWriter, r *http.Request) {
+	e, ok := dbEngine(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		SQL string `json:"sql"`
+	}
+	if !decode(w, r, 64<<10, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := s.db.Query(ctx, e, r.PathValue("name"), in.SQL)
+	sql := strings.Join(strings.Fields(in.SQL), " ")
+	if len(sql) > 80 {
+		sql = sql[:80] + "…"
+	}
+	logf("sql on %s/%s by %s: %s", e, r.PathValue("name"), userFrom(r).Username, sql)
+	if err != nil {
+		s.dbErr(w, err, "")
+		return
+	}
 	writeJSON(w, http.StatusOK, res)
 }

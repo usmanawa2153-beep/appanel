@@ -62,3 +62,24 @@ func TestDatabaseAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestDBBrowseRoutesNeedLogin(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []struct{ m, path string }{
+		{"GET", "/api/databases/mysql/shop/tables"},
+		{"GET", "/api/databases/mysql/shop/tables/users"},
+		{"POST", "/api/databases/mysql/shop/query"},
+	} {
+		r := e.do(p.m, secret+p.path, map[string]any{"sql": "select 1"}, nil, true)
+		r.Body.Close()
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s %s = %d", p.m, p.path, r.StatusCode)
+		}
+	}
+	ck := e.login()
+	r := e.do("GET", secret+"/api/databases/oracle/shop/tables", nil, ck, false)
+	r.Body.Close()
+	if r.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown engine = %d", r.StatusCode)
+	}
+}
