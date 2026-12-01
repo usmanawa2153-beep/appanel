@@ -51,3 +51,24 @@ func TestParseLoadAndUptime(t *testing.T) {
 		t.Fatal("empty input should give zero values")
 	}
 }
+
+func TestSamplerKeepsHistories(t *testing.T) {
+	s := NewSampler()
+	for i := 0; i < historyLen+10; i++ {
+		s.sample()
+	}
+	snap := s.Snapshot()
+	for name, h := range map[string][]float64{"cpu": snap.CPUHistory, "rx": snap.RxHistory, "tx": snap.TxHistory} {
+		if len(h) != historyLen {
+			t.Errorf("%s history has %d points, want %d", name, len(h), historyLen)
+		}
+	}
+	if snap.MemHistory == nil || len(snap.MemHistory) > historyLen {
+		t.Errorf("mem history: %v", snap.MemHistory)
+	}
+	for _, v := range snap.MemHistory {
+		if v < 0 || v > 100 {
+			t.Errorf("memory percent out of range: %v", v)
+		}
+	}
+}

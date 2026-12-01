@@ -51,6 +51,9 @@ type Snapshot struct {
 	Load          [3]float64 `json:"load"`
 	CPUPercent    float64    `json:"cpu_percent"`
 	CPUHistory    []float64  `json:"cpu_history"`
+	MemHistory    []float64  `json:"mem_history"` // percent used
+	RxHistory     []float64  `json:"rx_history"`  // bytes/sec
+	TxHistory     []float64  `json:"tx_history"`
 	Mem           Mem        `json:"mem"`
 	Disk          Disk       `json:"disk"`
 	Net           Net        `json:"net"`
@@ -65,6 +68,9 @@ type Sampler struct {
 	mu      sync.RWMutex
 	cpu     float64
 	hist    []float64
+	memHist []float64
+	rxHist  []float64
+	txHist  []float64
 	rxRate  float64
 	txRate  float64
 	lastCPU cpuTimes
@@ -114,6 +120,11 @@ func (s *Sampler) sample() {
 			s.rxRate = float64(n.rx-s.lastNet.rx) / secs
 			s.txRate = float64(n.tx-s.lastNet.tx) / secs
 		}
+		if m := parseMeminfo(readFile("/proc/meminfo")); m.Total > 0 {
+			s.memHist = push(s.memHist, 100*float64(m.Used)/float64(m.Total))
+		}
+		s.rxHist = push(s.rxHist, s.rxRate)
+		s.txHist = push(s.txHist, s.txRate)
 	}
 	if cerr == nil {
 		s.lastCPU = c
@@ -123,6 +134,14 @@ func (s *Sampler) sample() {
 	}
 	s.lastAt = now
 	s.primed = true
+}
+
+func push(h []float64, v float64) []float64 {
+	h = append(h, v)
+	if len(h) > historyLen {
+		h = h[len(h)-historyLen:]
+	}
+	return h
 }
 
 func clamp(v float64) float64 {
@@ -154,10 +173,15 @@ func (s *Sampler) Snapshot() Snapshot {
 	s.mu.RLock()
 	snap.CPUPercent = s.cpu
 	snap.CPUHistory = append([]float64(nil), s.hist...)
+	snap.MemHistory = append([]float64(nil), s.memHist...)
+	snap.RxHistory = append([]float64(nil), s.rxHist...)
+	snap.TxHistory = append([]float64(nil), s.txHist...)
 	snap.Net = Net{RxBytes: s.lastNet.rx, TxBytes: s.lastNet.tx, RxRate: s.rxRate, TxRate: s.txRate}
 	s.mu.RUnlock()
-	if snap.CPUHistory == nil {
-		snap.CPUHistory = []float64{}
+	for _, h := range []*[]float64{&snap.CPUHistory, &snap.MemHistory, &snap.RxHistory, &snap.TxHistory} {
+		if *h == nil {
+			*h = []float64{}
+		}
 	}
 	return snap
 }

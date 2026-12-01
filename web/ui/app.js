@@ -121,20 +121,26 @@ function loginView() {
   passwordStep();
 
   const NS = "http://www.w3.org/2000/svg";
-  const art = document.createElementNS(NS, "svg");
-  art.setAttribute("class", "grid-art"); art.setAttribute("viewBox", "0 0 400 400"); art.setAttribute("preserveAspectRatio", "xMidYMid slice");
-  for (let i = 0; i <= 400; i += 40) {
-    for (const [x1, y1, x2, y2] of [[i, 0, i, 400], [0, i, 400, i]]) {
-      const l = document.createElementNS(NS, "line");
-      l.setAttribute("x1", x1); l.setAttribute("y1", y1); l.setAttribute("x2", x2); l.setAttribute("y2", y2);
-      l.setAttribute("stroke", "#1d2c36"); l.setAttribute("stroke-width", "1");
-      art.append(l);
-    }
+  const svg = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const art = svg("svg", { class: "grid-art", viewBox: "0 0 600 600", preserveAspectRatio: "xMaxYMin slice", "aria-hidden": "true" });
+  // Concentric dial with a swept arc: the same gauge language the dashboard uses.
+  for (const r of [90, 150, 210, 270]) art.append(svg("circle", { cx: 470, cy: 170, r, fill: "none", stroke: "#1f3a42", "stroke-width": "1" }));
+  const arc = (r, a0, a1, color, w) => {
+    const pt = (a) => [470 + r * Math.cos((a * Math.PI) / 180), 170 + r * Math.sin((a * Math.PI) / 180)];
+    const [x0, y0] = pt(a0), [x1, y1] = pt(a1);
+    return svg("path", { d: `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`, fill: "none", stroke: color, "stroke-width": w, "stroke-linecap": "round" });
+  };
+  art.append(arc(150, 140, 330, "#3cc4b9", 4), arc(210, 200, 290, "#f0b45a", 4), arc(90, 20, 200, "#8fa2ff", 4));
+  for (let a = 0; a < 360; a += 6) {
+    const r1 = 270, r2 = a % 30 === 0 ? 282 : 276, c = Math.cos((a * Math.PI) / 180), sn = Math.sin((a * Math.PI) / 180);
+    art.append(svg("line", { x1: 470 + r1 * c, y1: 170 + r1 * sn, x2: 470 + r2 * c, y2: 170 + r2 * sn, stroke: "#2b4a54", "stroke-width": "1" }));
   }
+  const chip = (t) => h("span", { class: "hchip" }, t);
   return h("div", { class: "auth" },
     h("div", { class: "auth-art" }, art,
-      h("div", {}, h("h2", {}, "Your server, in one calm place."),
-        h("p", {}, "Websites, SSL, databases, backups and WordPress. Self-hosted, no subscriptions."))),
+      h("div", {}, h("h2", {}, "Run your server without the guesswork."),
+        h("p", {}, "Websites, SSL, databases, backups, WordPress and one-click app deploys. Self-hosted, one binary, no subscriptions."),
+        h("div", { class: "auth-points" }, chip("Free SSL"), chip("One-click apps"), chip("Live logs"), chip("2FA built in")))),
     h("div", { class: "auth-panel" }, card));
 }
 
@@ -156,27 +162,31 @@ function shell() {
   const { path } = route();
   const view = h("main", { class: "main" });
   const side = h("aside", { class: "side" });
-  const closeMenu = () => side.classList.remove("open");
+  const scrim = h("div", { class: "scrim" });
+  const closeMenu = () => { side.classList.remove("open"); scrim.classList.remove("open"); };
+  scrim.addEventListener("click", closeMenu);
   const link = ([to, label, ic]) => h("a", {
     class: path.startsWith(to) || (to === "/websites" && path.startsWith("/wordpress")) ? "on" : "",
     href: "#" + to, onclick: closeMenu,
   }, icon(ic), label, to === "/settings" && state.update ? h("span", { class: "dot", title: "Update available" }) : null);
 
-  const themeBtn = h("button", { title: "Switch theme", onclick: () => { toggleTheme(); themeBtn.replaceChildren(icon(currentlyDark() ? "sun" : "moon"), "Theme"); } },
-    icon(currentlyDark() ? "sun" : "moon"), "Theme");
   side.append(
     h("div", { class: "brand" }, h("img", { src: "favicon.svg", alt: "" }), "Appanel"),
     h("nav", { class: "nav" }, NAV.flatMap(([g, items]) => [h("div", { class: "nav-group" }, g), ...items.map(link)])),
     h("div", { class: "spacer" }),
-    h("div", { class: "side-card" },
-      h("div", { class: "host" }, state.host || "This server"),
-      h("div", { class: "meta" }, h("span", {}, state.user.username), h("span", {}, "v" + String(state.user.version).replace(/^v/, "")))),
-    h("div", { class: "side-actions" }, themeBtn,
-      h("button", { title: "Sign out", onclick: async () => { try { await api.post("api/logout"); } catch { /* already out */ } state.user = null; render(); } }, icon("logout"), "Sign out")));
+    h("div", { class: "side-foot" }, h("span", { class: "led" }), h("span", {}, "Appanel ", h("b", {}, "v" + String(state.user.version).replace(/^v/, "")))));
 
-  const bar = h("div", { class: "mobile-bar" },
-    h("button", { "aria-label": "Menu", onclick: () => side.classList.toggle("open") }, icon("menu")), "Appanel",
-    h("button", { "aria-label": "Search", onclick: openPalette }, icon("search")));
+  const themeBtn = h("button", { class: "icon-btn", title: "Switch theme", "aria-label": "Switch theme", onclick: () => { toggleTheme(); themeBtn.replaceChildren(icon(currentlyDark() ? "sun" : "moon")); } },
+    icon(currentlyDark() ? "sun" : "moon"));
+  const bar = h("header", { class: "appbar" },
+    h("button", { class: "icon-btn menu-btn", "aria-label": "Menu", onclick: () => { side.classList.add("open"); scrim.classList.add("open"); } }, icon("menu")),
+    h("button", { class: "searchpill", "aria-label": "Search or jump to a page", onclick: openPalette }, icon("search", "sm"), h("span", {}, "Jump to a page…"), h("kbd", {}, "Ctrl K")),
+    h("div", { class: "sp" }),
+    state.update ? h("a", { class: "pill warn", href: "#/settings" }, icon("download", "sm"), "Update available") : null,
+    h("span", { class: "pill host" }, h("span", { class: "led" }), h("span", { class: "host-name" }, state.host || "This server")),
+    themeBtn,
+    h("span", { class: "avatar", title: state.user.username }, state.user.username.slice(0, 1)),
+    h("button", { class: "icon-btn", title: "Sign out", "aria-label": "Sign out", onclick: async () => { try { await api.post("api/logout"); } catch { /* already out */ } state.user = null; render(); } }, icon("logout")));
 
   if (path.startsWith("/files")) filesView(view);
   else if (path.startsWith("/websites")) websitesView(view);
@@ -196,7 +206,7 @@ function shell() {
   else if (path.startsWith("/api-keys")) apiView(view);
   else if (path.startsWith("/settings")) settingsView(view);
   else dashboardView(view);
-  return h("div", {}, bar, h("div", { class: "shell" }, side, view));
+  return h("div", {}, h("div", { class: "shell" }, side, h("div", { class: "stage" }, bar, view)), scrim);
 }
 
 /* ---- command palette (Ctrl/Cmd+K) ---- */
@@ -233,7 +243,7 @@ document.addEventListener("keydown", (e) => {
 /* ---- dashboard ---- */
 function dashboardView(view) {
   const body = h("div");
-  view.append(ui.pageHead("Dashboard", "How your server is doing right now."), body);
+  view.append(body);
   let extra = { fw: null, backups: null, sites: null, status: null, upd: null };
   const loadExtra = () => Promise.allSettled([api.get("api/firewall"), api.get("api/backups"), api.get("api/sites"), api.get("api/sites/status"), api.get("api/update")])
     .then(([fw, bk, st, ss, up]) => { extra = { fw: fw.value, backups: bk.value, sites: st.value, status: ss.value, upd: up.value }; });
@@ -251,63 +261,105 @@ function dashboardView(view) {
     return out;
   }
 
-  async function refresh() {
-    let s;
-    try { s = await api.get("api/system"); } catch (x) { body.replaceChildren(h("div", { class: "msg err" }, x.message)); return; }
+  /* ----- built once, then updated in place so the charts never flicker ----- */
+  const el = (cls, ...kids) => h("div", { class: cls }, ...kids);
+  const hostEl = h("span", {}), subEl = el("sub"), chipsEl = el("hero-chips"), statsEl = el("hero-stats");
+  const hero = el("hero", el("", h("h1", {}, h("span", { class: "led" }), hostEl), subEl, chipsEl), statsEl);
+
+  function gauge(cls, ic, name, spark) {
+    const val = el("g-val"), sub = el("g-sub");
+    const viz = spark ? h("canvas", { class: "g-spark", "aria-hidden": "true" }) : el("segs", ...Array.from({ length: 25 }, () => h("i")));
+    const card = h("div", { class: "card gauge " + cls }, el("g-head", icon(ic, "sm"), h("span", {}, name)), val, sub, viz);
+    return { card, val, sub, viz };
+  }
+  const gCpu = gauge("cpu", "zap", "CPU", true), gMem = gauge("mem", "box", "Memory", true),
+    gDisk = gauge("disk", "database", "Disk", false), gNet = gauge("net", "globe", "Network", true);
+  const gauges = el("gauges", gCpu.card, gMem.card, gDisk.card, gNet.card);
+
+  const checkList = el("checks"), checkBadge = h("span", {});
+  const checkCard = h("div", { class: "card flush" }, el("card-head", h("h2", {}, "Needs attention"), checkBadge), checkList);
+  const quick = [["/websites", "Add a website", "globe"], ["/apps", "Install an app", "apps"], ["/deploy", "Deploy from GitHub", "zap"], ["/databases", "New database", "database"], ["/backups", "Back up now", "backup"], ["/terminal", "Open terminal", "terminal"]];
+  const quickCard = h("div", { class: "card flush" }, el("card-head", h("h2", {}, "Quick actions")),
+    el("quick", ...quick.map(([to, label, ic]) => h("a", { class: "qa", href: "#" + to }, el("qi", icon(ic, "sm")), label))));
+  body.append(hero, gauges, el("dash-lower", checkCard, quickCard));
+
+  const setLevel = (g, p) => { g.card.classList.toggle("warn", p > 75 && p <= 90); g.card.classList.toggle("bad", p > 90); };
+  const pctVal = (n) => h("span", {}, String(Math.round(n)), h("small", {}, "%"));
+
+  function paint(s) {
     state.host = s.hostname;
+    const hn = document.querySelector(".appbar .host-name"); if (hn) hn.textContent = s.hostname;
     const memP = pct(s.mem.used, s.mem.total), diskP = pct(s.disk.used, s.disk.total);
-    const meter = (p) => { const i = h("i", { class: level(p) }); i.style.width = p.toFixed(1) + "%"; return h("div", { class: "meter" }, i); };
-    const inst = (name, val, p, sub) => h("div", { class: "inst" }, h("div", { class: "name" }, name), meter(p), h("div", { class: "val" }, val), h("div", { class: "sub" }, sub));
-    const spark = h("canvas", { class: "spark" });
+    hostEl.textContent = s.hostname;
+    subEl.textContent = `${s.os} · kernel ${s.kernel} · ${s.arch}`;
+    const sites = (extra.sites?.sites || []).filter((x) => !x.panel).length;
+    const chip = (t, to, lvl) => h(to ? "a" : "span", { class: "hchip" + (lvl ? " " + lvl : ""), href: to ? "#" + to : undefined }, t);
+    chipsEl.replaceChildren(...[
+      chip(`${sites} website${sites === 1 ? "" : "s"}`, "/websites"),
+      extra.fw ? chip(extra.fw.active ? "Firewall on" : "Firewall off", "/firewall", extra.fw.active ? "" : "warn") : null,
+      extra.status ? chip(extra.status.nginx_installed ? "Nginx ready" : "Nginx missing", "/websites", extra.status.nginx_installed ? "" : "warn") : null,
+      chip("Panel " + String(state.user.version).replace(/^v/, "v")),
+    ].filter(Boolean));
+    statsEl.replaceChildren(
+      h("div", { class: "hstat" }, el("k", "Uptime"), el("v", fmtUptime(s.uptime_seconds))),
+      h("div", { class: "hstat" }, el("k", `Load (${s.cores} cores)`), el("v", s.load.map((v) => v.toFixed(2)).join("  "))));
+
+    gCpu.val.replaceChildren(pctVal(s.cpu_percent)); gCpu.sub.textContent = `${s.cores} cores, load ${s.load[0].toFixed(2)}`; setLevel(gCpu, s.cpu_percent);
+    gMem.val.replaceChildren(pctVal(memP));
+    gMem.sub.textContent = `${fmtBytes(s.mem.used)} of ${fmtBytes(s.mem.total)}` + (s.mem.swap_total ? `, swap ${fmtBytes(s.mem.swap_used)}` : ""); setLevel(gMem, memP);
+    gDisk.val.replaceChildren(pctVal(diskP)); gDisk.sub.textContent = `${fmtBytes(s.disk.used)} of ${fmtBytes(s.disk.total)} on /`; setLevel(gDisk, diskP);
+    const on = Math.round((diskP / 100) * 25);
+    [...gDisk.viz.children].forEach((i, n) => i.classList.toggle("on", n < on));
+    gNet.val.replaceChildren(h("span", {}, "↓ " + fmtBytes(s.net.rx_rate), h("small", {}, "/s")));
+    gNet.sub.textContent = `↑ ${fmtBytes(s.net.tx_rate)}/s · total ↓ ${fmtBytes(s.net.rx_bytes)} ↑ ${fmtBytes(s.net.tx_bytes)}`;
+
+    drawSpark(gCpu.viz, [{ data: s.cpu_history, color: "--c-cpu" }], 100);
+    drawSpark(gMem.viz, [{ data: s.mem_history || [], color: "--c-mem" }], 100);
+    drawSpark(gNet.viz, [{ data: s.rx_history || [], color: "--c-rx" }, { data: s.tx_history || [], color: "--c-tx" }], 0);
+
     const cs = checks(s);
-    const checkCard = h("div", { class: "card flush" },
-      h("div", { class: "card-head" }, h("h2", {}, "Needs attention"), cs.length ? h("span", { class: "badge warn" }, String(cs.length)) : null),
-      h("div", { class: "checks" }, cs.length ? cs.map((c) => h("div", { class: "check " + c.lvl },
-        h("span", { class: "sig" }), h("div", { class: "what" }, h("b", {}, c.t), h("span", {}, c.d)),
-        c.to ? h("button", { class: "btn sm", onclick: () => go(c.to) }, c.b) : null))
-        : h("div", { class: "check" }, h("span", { class: "sig" }), h("div", { class: "what" }, h("b", {}, "All clear"), h("span", {}, "Nothing needs your attention right now.")))));
-    const short = [["/websites", "Add a website", "globe"], ["/apps", "Install WordPress", "apps"], ["/databases", "New database", "database"], ["/backups", "Back up now", "backup"], ["/terminal", "Open terminal", "terminal"]];
-    body.replaceChildren(
-      h("div", { class: "bridge" },
-        h("div", { class: "card instruments" },
-          inst("CPU", s.cpu_percent.toFixed(0) + "%", s.cpu_percent, `${s.cores} cores, load ${s.load.map((v) => v.toFixed(2)).join(" ")}`),
-          inst("Memory", memP.toFixed(0) + "%", memP, `${fmtBytes(s.mem.used)} of ${fmtBytes(s.mem.total)}` + (s.mem.swap_total ? `, swap ${fmtBytes(s.mem.swap_used)}/${fmtBytes(s.mem.swap_total)}` : "")),
-          inst("Disk", diskP.toFixed(0) + "%", diskP, `${fmtBytes(s.disk.used)} of ${fmtBytes(s.disk.total)} on /`),
-          h("div", { class: "inst" }, h("div", { class: "name" }, "Network"), h("div", {}), h("div", { class: "val" }, "↓ " + fmtBytes(s.net.rx_rate) + "/s"), h("div", { class: "sub" }, `↑ ${fmtBytes(s.net.tx_rate)}/s. Total ↓ ${fmtBytes(s.net.rx_bytes)} ↑ ${fmtBytes(s.net.tx_bytes)}`)),
-          h("div", { class: "inst chart" }, h("div", { class: "name" }, "CPU, last 2 minutes"), spark)),
-        checkCard),
-      h("div", { class: "shortcuts" }, short.map(([to, label, ic]) => h("a", { class: "shortcut", href: "#" + to }, icon(ic), label))),
-      h("div", { class: "card" }, h("h2", {}, "Server"),
-        h("dl", { class: "kv" },
-          h("dt", {}, "Hostname"), h("dd", {}, s.hostname),
-          h("dt", {}, "OS"), h("dd", {}, s.os),
-          h("dt", {}, "Kernel"), h("dd", {}, `${s.kernel} (${s.arch})`),
-          h("dt", {}, "Uptime"), h("dd", {}, fmtUptime(s.uptime_seconds)),
-          h("dt", {}, "Panel"), h("dd", {}, state.user.version))));
-    drawSpark(spark, s.cpu_history);
+    checkBadge.className = cs.length ? "badge warn" : ""; checkBadge.textContent = cs.length ? String(cs.length) : "";
+    checkList.replaceChildren(...(cs.length ? cs.map((c) => h("div", { class: "check " + c.lvl },
+      h("span", { class: "sig" }), el("what", h("b", {}, c.t), h("span", {}, c.d)),
+      c.to ? h("button", { class: "btn sm", onclick: () => go(c.to) }, c.b) : null))
+      : [h("div", { class: "check" }, h("span", { class: "sig" }), el("what", h("b", {}, "All clear"), h("span", {}, "Nothing needs your attention right now.")))]));
+  }
+
+  async function refresh() {
+    try { paint(await api.get("api/system")); }
+    catch (x) { if (!hero.isConnected) return; body.replaceChildren(h("div", { class: "msg err" }, x.message)); }
   }
   loadExtra().then(refresh);
-  state.timer = setInterval(() => { refresh(); }, 3000);
+  state.timer = setInterval(refresh, 3000);
   const slow = setInterval(loadExtra, 60000);
   state.onLeave = () => clearInterval(slow);
 }
 
-function drawSpark(c, data) {
+/* Filled sparkline. series: [{data, color: "--css-var"}]; max 0 = scale to the data. */
+function drawSpark(c, series, max) {
   const dpr = window.devicePixelRatio || 1;
   const w = c.clientWidth, hgt = c.clientHeight;
-  c.width = w * dpr; c.height = hgt * dpr;
+  if (!w || !hgt) return;
+  c.width = Math.round(w * dpr); c.height = Math.round(hgt * dpr);
   const g = c.getContext("2d"); g.scale(dpr, dpr);
   const css = getComputedStyle(document.documentElement);
-  const accent = css.getPropertyValue("--teal").trim() || "#0b7a75", border = css.getPropertyValue("--line").trim();
-  g.strokeStyle = border; g.lineWidth = 1;
-  for (const y of [0.25, 0.5, 0.75]) { g.beginPath(); g.moveTo(0, hgt * y); g.lineTo(w, hgt * y); g.stroke(); }
-  if (data.length < 2) return;
-  const step = w / 59, x0 = w - (data.length - 1) * step;
-  const pts = data.map((v, i) => [x0 + i * step, hgt - (v / 100) * (hgt - 4) - 2]);
-  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.strokeStyle = accent; g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
-  g.lineTo(pts[pts.length - 1][0], hgt); g.lineTo(pts[0][0], hgt); g.closePath();
-  g.globalAlpha = 0.12; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
+  const top = max || Math.max(1, ...series.flatMap((x) => x.data)) * 1.15;
+  const pad = 6, n = Math.max(20, ...series.map((x) => x.data.length)), step = w / (n - 1);
+  series.forEach((sr, si) => {
+    const d = sr.data; if (d.length < 2) return;
+    const color = css.getPropertyValue(sr.color).trim() || "#0b7a75";
+    const x0 = w - (d.length - 1) * step;
+    const pts = d.map((v, i) => [x0 + i * step, hgt - pad - (Math.min(v, top) / top) * (hgt - pad * 2)]);
+    const path = () => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    if (si === 0) {
+      path(); g.lineTo(pts[pts.length - 1][0], hgt); g.lineTo(pts[0][0], hgt); g.closePath();
+      const grad = g.createLinearGradient(0, 0, 0, hgt); grad.addColorStop(0, color + "55"); grad.addColorStop(1, color + "00");
+      g.fillStyle = grad; g.fill();
+    }
+    path(); g.strokeStyle = color; g.lineWidth = 1.8; g.lineJoin = "round"; g.lineCap = "round"; g.stroke();
+    const [lx, ly] = pts[pts.length - 1];
+    g.beginPath(); g.arc(lx - 2, ly, 2.6, 0, Math.PI * 2); g.fillStyle = color; g.fill();
+  });
 }
 
 /* ---- files ---- */

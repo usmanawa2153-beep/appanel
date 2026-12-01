@@ -14,7 +14,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | Self-signed HTTPS by default | done |
 | Login: PBKDF2-SHA256 passwords, login throttling, CSRF header, strict cookies | done |
 | Optional 2FA (TOTP, works with any authenticator app) | done |
-| Dashboard: CPU, memory, disk, network, load, uptime, CPU history | done |
+| Dashboard: control-room hero, live CPU, memory, network sparklines and disk gauge, health checklist, quick actions | done |
 | File Manager: browse, edit, upload, download, rename, delete, new folder | done |
 | Web terminal: real root shell over WebSocket, colours, history, tab completion, Ctrl+C, resize | done |
 | Release pipeline: every push to `main` publishes binaries the installer downloads | done |
@@ -38,7 +38,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | AI assistant: chat about errors, app logs, failed installs and server status with Anthropic, OpenAI or any OpenAI-compatible provider (OpenRouter, Ollama, ...); attachments are redacted of passwords and tokens first; "Ask the assistant why" on failed activity | done |
 | Database browser: tables, paged rows and a one-statement SQL console for MariaDB/MySQL and PostgreSQL databases (system databases are off limits) | done |
 | Two-factor sign-in (TOTP) with a QR code to scan, or a setup key | done |
-| Redesigned interface: grouped sidebar, health checklist dashboard, dialogs and toasts instead of browser pop-ups, Ctrl+K quick jump, light and dark themes, mobile layout | done |
+| Redesigned interface: top bar with search, status and theme, grouped sidebar, dialogs and toasts, Ctrl+K quick jump, redesigned sign-in, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |
 | One-click "Install Nginx & Certbot" (and optionally PHP-FPM) from the panel | done |
 | Full-screen terminal programs (vim, nano, htop) | not yet |
