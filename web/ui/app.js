@@ -472,8 +472,8 @@ function websitesView(view) {
     const btn = h("button", { class: "btn primary", onclick: async () => {
       if (!await ui.confirm("Install Nginx and Certbot with apt now? This can take a few minutes.")) return;
       btn.disabled = true; say("Installing… please keep this page open.", true);
-      try { const r = await api.post("api/sites/setup", { php: php.checked }); say("Installed.", true, r.log); await loadStatus(); drawForm(); }
-      catch (x) { say(x.message); } finally { btn.disabled = false; }
+      try { const r = await runJob("api/sites/setup", { php: php.checked }, (j, sec) => say(lastStep(j, sec), true, j.log)); say("Installed.", true, r.log); await loadStatus(); drawForm(); }
+      catch (x) { say(x.message, false, x.log); } finally { btn.disabled = false; }
     } }, "Install Nginx & Certbot");
     setupBox.replaceChildren(h("div", { class: "card setup" },
       h("h2", {}, "One-time setup"),
@@ -543,7 +543,7 @@ function websitesView(view) {
           s.root ? h("button", { class: "btn sm", onclick: () => go("/files?path=" + encodeURIComponent(s.root)) }, "Files") : null,
           !s.ssl ? h("button", { class: "btn sm", onclick: async (e) => {
             const b = e.currentTarget; b.disabled = true; say("Requesting a certificate from Let's Encrypt…", true);
-            try { const r = await api.post("api/sites/" + s.id + "/ssl"); say("SSL certificate installed.", true, r.log); loadList(); }
+            try { const r = await runJob("api/sites/" + s.id + "/ssl", {}, (j, sec) => say(lastStep(j, sec), true, j.log)); say("SSL certificate installed.", true, r.log); loadList(); }
             catch (x) { say(x.message, false, x.log); } finally { b.disabled = false; }
           } }, "Get SSL") : h("button", { class: "btn sm", onclick: () => patch(s, { force_https: !s.force_https }) }, s.force_https ? "Allow HTTP" : "Force HTTPS"),
           s.wildcard_from ? h("button", { class: "btn sm", onclick: async (e) => {
@@ -942,7 +942,7 @@ function firewallView(view) {
     if (!st.installed) {
       const btn = h("button", { class: "btn primary", onclick: async () => {
         btn.disabled = true; say("Installing ufw…", true);
-        try { const r = await api.post("api/firewall/install"); say("ufw installed.", true, r.log); load(); }
+        try { const r = await runJob("api/firewall/install", {}, (j, sec) => say(lastStep(j, sec), true, j.log)); say("ufw installed.", true, r.log); load(); }
         catch (x) { say(x.message, false, x.log); } finally { btn.disabled = false; }
       } }, "Install firewall (ufw)");
       body.replaceChildren(h("div", { class: "card setup" }, h("h2", {}, "Firewall not installed"),

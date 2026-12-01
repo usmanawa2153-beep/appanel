@@ -120,7 +120,20 @@ func (s *Server) handleFirewallStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.fw.Status(ctx))
 }
 
-func (s *Server) handleFirewallInstall(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleFirewallInstall(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("async") == "1" {
+		j, ok := s.startJob("Install firewall (ufw)", 8*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			j.step("Installing ufw")
+			out, err := s.fw.Install(ctx)
+			return map[string]any{"ok": true, "log": out}, out, err
+		})
+		if !ok {
+			writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	out, err := s.fw.Install(ctx)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/usmanawa2153-beep/appanel/internal/cron"
 	"github.com/usmanawa2153-beep/appanel/internal/firewall"
@@ -201,3 +202,29 @@ func TestFirewallAPI(t *testing.T) {
 }
 
 func i64(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestFirewallInstallRunsAsJob(t *testing.T) {
+	e, ck, rn, _ := newOpsEnv(t)
+	res := e.do("POST", secret+"/api/firewall/install?async=1", map[string]any{}, ck, true)
+	var acc struct {
+		Job string `json:"job"`
+	}
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	decodeBody(t, res, &acc)
+	var v jobView
+	for i := 0; i < 100; i++ {
+		decodeBody(t, e.do("GET", secret+"/api/jobs/"+acc.Job, nil, ck, false), &v)
+		if v.State != "running" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if v.State == "running" || len(v.Steps) == 0 || v.Steps[0] != "Installing ufw" {
+		t.Fatalf("job = %+v", v)
+	}
+	if !strings.Contains(strings.Join(rn.calls, "|"), "apt") {
+		t.Errorf("install did not call apt: %v", rn.calls)
+	}
+}

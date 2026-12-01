@@ -47,6 +47,21 @@ func (s *Server) handleSiteSetup(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, maxJSON, &in) {
 		return
 	}
+	if r.URL.Query().Get("async") == "1" {
+		who := userFrom(r).Username
+		j, ok := s.startJob("Install Nginx and Certbot", 15*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			j.step("Installing Nginx and Certbot")
+			out, err := s.sites.Setup(ctx, in.PHP)
+			logf("site setup by %s: err=%v", who, err)
+			return map[string]any{"ok": true, "log": out}, out, err
+		})
+		if !ok {
+			writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	out, err := s.sites.Setup(ctx, in.PHP)
@@ -133,6 +148,24 @@ func (s *Server) handleSiteSSL(w http.ResponseWriter, r *http.Request) {
 	id, ok := siteID(r)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "website not found")
+		return
+	}
+	if r.URL.Query().Get("async") == "1" {
+		who := userFrom(r).Username
+		j, ok := s.startJob("SSL certificate", 6*time.Minute, func(ctx context.Context, j *job) (any, string, error) {
+			j.step("Requesting a certificate from Let's Encrypt")
+			site, out, err := s.sites.IssueSSL(ctx, id)
+			if err != nil {
+				return nil, out, err
+			}
+			logf("ssl issued for %s by %s", site.Domain, who)
+			return map[string]any{"site": s.sites.View(site), "log": out}, out, nil
+		})
+		if !ok {
+			writeErr(w, http.StatusConflict, "another install is running; wait for it to finish")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job": j.ID})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
