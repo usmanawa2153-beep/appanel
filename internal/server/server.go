@@ -176,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerDeploy(mux)
 	s.registerAlerts(mux)
 	s.registerKeys(mux)
+	s.registerUsers(mux)
 	s.registerAI(mux)
 	s.registerDBBrowse(mux)
 	mux.HandleFunc("GET /api/update", s.authed(s.handleUpdateCheck))

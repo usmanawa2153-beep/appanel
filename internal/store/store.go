@@ -163,3 +163,41 @@ func (s *Store) UpdateUser(u User) error {
 	}
 	return ErrNotFound
 }
+
+// ListUsers returns every account.
+func (s *Store) ListUsers() []User {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]User(nil), s.d.Users...)
+}
+
+// DeleteUser removes an account together with the API keys it owns.
+func (s *Store) DeleteUser(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oldU, oldK := append([]User(nil), s.d.Users...), append([]APIKey(nil), s.d.APIKeys...)
+	found := false
+	users := s.d.Users[:0:0]
+	for _, u := range s.d.Users {
+		if u.ID == id {
+			found = true
+			continue
+		}
+		users = append(users, u)
+	}
+	if !found {
+		return ErrNotFound
+	}
+	keys := s.d.APIKeys[:0:0]
+	for _, k := range s.d.APIKeys {
+		if k.OwnerID != id {
+			keys = append(keys, k)
+		}
+	}
+	s.d.Users, s.d.APIKeys = users, keys
+	if err := s.save(); err != nil {
+		s.d.Users, s.d.APIKeys = oldU, oldK
+		return err
+	}
+	return nil
+}

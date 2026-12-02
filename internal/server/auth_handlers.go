@@ -34,6 +34,10 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 			if !ok {
 				return
 			}
+			if !roleAllows(u.Role, r.Pattern) {
+				writeErr(w, http.StatusForbidden, "your role doesn't allow this")
+				return
+			}
 			next(w, withUser(r, u))
 			return
 		}
@@ -49,6 +53,10 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 		u, err := s.st.UserByID(sess.UserID)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "not signed in")
+			return
+		}
+		if !roleAllows(u.Role, r.Pattern) {
+			writeErr(w, http.StatusForbidden, "your role doesn't allow this")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
@@ -156,7 +164,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username": u.Username, "role": u.Role, "totp_enabled": u.TOTPEnabled, "version": s.version,
+		"username": u.Username, "role": viewOf(u, u.ID).Role, "totp_enabled": u.TOTPEnabled, "version": s.version,
 	})
 }
 

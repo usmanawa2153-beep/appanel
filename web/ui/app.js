@@ -149,7 +149,7 @@ const NAV = [
   ["Overview", [["/dashboard", "Dashboard", "dashboard"]]],
   ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/activity", "Activity", "clock"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
   ["Server", [["/assistant", "Assistant", "wrench"], ["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
-  ["Panel", [["/alerts", "Alerts", "alert"], ["/api-keys", "API", "key"], ["/settings", "Settings", "settings"]]],
+  ["Panel", [["/alerts", "Alerts", "alert"], ["/api-keys", "API", "key"], ["/users", "Team", "users"], ["/settings", "Settings", "settings"]]],
 ];
 
 function currentlyDark() {
@@ -172,7 +172,10 @@ function shell() {
 
   side.append(
     h("div", { class: "brand" }, h("img", { src: "favicon.svg", alt: "" }), "Appanel"),
-    h("nav", { class: "nav" }, NAV.flatMap(([g, items]) => [h("div", { class: "nav-group" }, g), ...items.map(link)])),
+    h("nav", { class: "nav" }, NAV.flatMap(([g, items]) => {
+      const shown = items.filter(([to]) => roleCan(to));
+      return shown.length ? [h("div", { class: "nav-group" }, g), ...shown.map(link)] : [];
+    })),
     h("div", { class: "spacer" }),
     h("div", { class: "side-foot" }, h("span", { class: "led" }), h("span", {}, "Appanel ", h("b", {}, "v" + String(state.user.version).replace(/^v/, "")))));
 
@@ -185,9 +188,10 @@ function shell() {
     state.update ? h("a", { class: "pill warn", href: "#/settings" }, icon("download", "sm"), "Update available") : null,
     h("span", { class: "pill host" }, h("span", { class: "led" }), h("span", { class: "host-name" }, state.host || "This server")),
     themeBtn,
-    h("span", { class: "avatar", title: state.user.username }, state.user.username.slice(0, 1)),
+    h("span", { class: "avatar", title: state.user.username + " (" + state.user.role + ")" }, state.user.username.slice(0, 1)),
     h("button", { class: "icon-btn", title: "Sign out", "aria-label": "Sign out", onclick: async () => { try { await api.post("api/logout"); } catch { /* already out */ } state.user = null; render(); } }, icon("logout")));
 
+  if (!roleCan(path)) { go("/dashboard"); return h("div"); }
   if (path.startsWith("/files")) filesView(view);
   else if (path.startsWith("/websites")) websitesView(view);
   else if (path.startsWith("/wordpress")) wordpressView(view, Number(path.split("/")[2]));
@@ -204,6 +208,7 @@ function shell() {
   else if (path.startsWith("/assistant")) assistantView(view);
   else if (path.startsWith("/alerts")) alertsView(view);
   else if (path.startsWith("/api-keys")) apiView(view);
+  else if (path.startsWith("/users")) usersView(view);
   else if (path.startsWith("/settings")) settingsView(view);
   else dashboardView(view);
   return h("div", {}, h("div", { class: "shell" }, side, h("div", { class: "stage" }, bar, view)), scrim);
@@ -1179,7 +1184,7 @@ function settingsView(view) {
   api.get("api/settings").then((x) => { drawDomain(x); drawPath(x); }).catch((x) => { say(domMsg, x.message); });
   const domCard = h("div", { class: "card" }, h("h2", {}, "Panel domain"), domMsg, domBody);
   const pathCard = h("div", { class: "card" }, h("h2", {}, "Login URL"), pathMsg, pathBody);
-  view.append(ui.pageHead("Settings", "Updates, panel address, security and certificates."), h("div", { class: "grid" }, upCard, domCard, pathCard, acmeCard, pwCard, tfCard));
+  view.append(ui.pageHead("Settings", "Updates, panel address, security and certificates."), h("div", { class: "grid" }, ...(state.user.role === "admin" ? [upCard, domCard, pathCard, acmeCard] : []), pwCard, tfCard));
 }
 
 /* ---- boot ---- */
