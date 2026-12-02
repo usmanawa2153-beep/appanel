@@ -7,8 +7,8 @@ const ROLE_INFO = {
 
 /* Pages each role can open. Admin sees everything. */
 const ROLE_PAGES = {
-  editor: ["/dashboard", "/websites", "/wordpress", "/apps", "/deploy", "/activity", "/dns", "/databases", "/firewall", "/backups", "/settings"],
-  viewer: ["/dashboard", "/websites", "/activity", "/dns", "/databases", "/firewall", "/backups", "/settings"],
+  editor: ["/dashboard", "/websites", "/wordpress", "/apps", "/deploy", "/activity", "/dns", "/databases", "/firewall", "/backups", "/settings", "/account"],
+  viewer: ["/dashboard", "/websites", "/activity", "/dns", "/databases", "/firewall", "/backups", "/settings", "/account"],
 };
 const roleCan = (path) => {
   const role = (state.user && state.user.role) || "admin";

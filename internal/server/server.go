@@ -52,6 +52,8 @@ type Server struct {
 	fw      *firewall.Manager
 	db      *databases.Manager
 	bk      *backups.Manager
+	mux     *http.ServeMux // for in-process calls (MCP)
+	codes   codeBox        // OAuth authorization codes
 	dns     *dns.Client
 	dataDir string
 	up      *updater.Updater
@@ -111,6 +113,7 @@ func New(cfg *config.Config, st *store.Store, ui fs.FS, version string) (*Server
 // Handler returns the root handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.mux = mux
 
 	// Public.
 	mux.HandleFunc("POST /api/login", s.handleLogin)
@@ -177,6 +180,9 @@ func (s *Server) Handler() http.Handler {
 	s.registerAlerts(mux)
 	s.registerKeys(mux)
 	s.registerUsers(mux)
+	mux.HandleFunc("POST /mcp", s.handleMCP)
+	s.registerOAuth(mux)
+	mux.HandleFunc("GET /api/mcp", s.authed(s.handleMCPInfo))
 	s.registerAI(mux)
 	s.registerDBBrowse(mux)
 	mux.HandleFunc("GET /api/update", s.authed(s.handleUpdateCheck))
@@ -210,6 +216,8 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch {
+		case strings.HasPrefix(r.URL.Path, "/.well-known/"):
+			s.wellKnown(w, r)
 		case r.URL.Path == prefix:
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 		case strings.HasPrefix(r.URL.Path, prefix+"/"):

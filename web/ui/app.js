@@ -73,7 +73,7 @@ function stopTimer() {
 
 function render() {
   stopTimer();
-  root.replaceChildren(state.user ? shell() : loginView());
+  root.replaceChildren(!state.user ? loginView() : route().path === "/authorize" ? authorizeView() : shell());
 }
 window.addEventListener("hashchange", () => { if (state.user) render(); });
 
@@ -149,7 +149,7 @@ const NAV = [
   ["Overview", [["/dashboard", "Dashboard", "dashboard"]]],
   ["Hosting", [["/websites", "Websites", "globe"], ["/apps", "One-click apps", "apps"], ["/deploy", "App deploy", "zap"], ["/activity", "Activity", "clock"], ["/dns", "DNS", "dns"], ["/databases", "Databases", "database"]]],
   ["Server", [["/assistant", "Assistant", "wrench"], ["/files", "File manager", "folder"], ["/terminal", "Terminal", "terminal"], ["/cron", "Cron jobs", "clock"], ["/firewall", "Firewall", "shield"], ["/backups", "Backups", "backup"]]],
-  ["Panel", [["/alerts", "Alerts", "alert"], ["/api-keys", "API", "key"], ["/users", "Team", "users"], ["/settings", "Settings", "settings"]]],
+  ["Panel", [["/alerts", "Alerts", "alert"], ["/api-keys", "API", "key"], ["/users", "Team", "users"], ["/account", "Account", "eye"], ["/settings", "Settings", "settings"]]],
 ];
 
 function currentlyDark() {
@@ -209,6 +209,7 @@ function shell() {
   else if (path.startsWith("/alerts")) alertsView(view);
   else if (path.startsWith("/api-keys")) apiView(view);
   else if (path.startsWith("/users")) usersView(view);
+  else if (path.startsWith("/account")) accountView(view);
   else if (path.startsWith("/settings")) settingsView(view);
   else dashboardView(view);
   return h("div", {}, h("div", { class: "shell" }, side, h("div", { class: "stage" }, bar, view)), scrim);

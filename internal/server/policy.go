@@ -17,6 +17,7 @@ func validRole(r string) bool { return r == RoleAdmin || r == RoleEditor || r ==
 // Everyone may manage their own sign-in.
 var ownAccount = map[string]bool{
 	"POST /api/logout": true, "POST /api/password": true, "GET /api/me": true,
+	"GET /api/oauth/authorize-info": true, "POST /api/oauth/approve": true, "GET /api/oauth/grants": true, "DELETE /api/oauth/grants/{id}": true,
 	"POST /api/2fa/setup": true, "POST /api/2fa/enable": true, "POST /api/2fa/disable": true,
 }
 
@@ -31,7 +32,7 @@ var viewerReads = map[string]bool{
 // An editor runs sites, apps, databases, DNS and backups, but not what is
 // effectively root on the machine or the panel's own configuration.
 var editorDenied = []string{
-	"/api/users", "/api/keys", "/api/terminal", "/api/files", "/api/cron",
+	"/api/users", "/api/keys", "/api/mcp", "/api/terminal", "/api/files", "/api/cron",
 	"/api/alerts", "/api/ai", "/api/update/apply",
 }
 

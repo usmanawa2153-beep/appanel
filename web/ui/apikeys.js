@@ -45,8 +45,38 @@ function apiView(view) {
         code(`curl -H "Authorization: Bearer apk_…" ${base}/api/system\n\ncurl -X POST -H "Authorization: Bearer apk_…" ${base}/api/deploy/ID/restart`),
         h("p", { class: "muted" }, "Or with the command line on any computer (download the appanel binary from the releases page):"),
         code(`appanel connect --url ${base} --key apk_…\nappanel status\nappanel apps\nappanel apps restart my-app\nappanel api /api/sites`)),
+      mcpCard(),
     ].filter(Boolean));
   }
   body.append(ui.skeleton(3));
   load();
+}
+
+/* MCP: let Claude and other AI clients manage the panel. */
+function mcpCard() {
+  const card = h("div", { class: "card" }, h("h2", {}, "MCP for AI assistants"), ui.skeleton(2));
+  const copyable = (title, text) => h("div", {}, h("div", { class: "row between" }, h("b", {}, title),
+    h("button", { class: "btn sm", onclick: async () => { try { await navigator.clipboard.writeText(text); ui.toast("Copied"); } catch { ui.toast("Copy is blocked here. Select the text instead.", "err"); } } }, "Copy")),
+    h("pre", { class: "log" }, text));
+  api.get("api/mcp").then((m) => {
+    if (!m.available) {
+      card.replaceChildren(h("h2", {}, "MCP for AI assistants"), h("div", { class: "msg err" }, m.reason),
+        h("p", { class: "muted" }, "MCP lets Claude, Cursor and other AI tools manage this server. It only works on a domain over HTTPS so your key never travels in the clear."),
+        h("a", { class: "btn", href: "#/settings" }, "Open Settings"));
+      return;
+    }
+    const U = m.url, K = "apk_YOUR_KEY";
+    card.replaceChildren(h("h2", {}, "MCP for AI assistants"),
+      h("p", { class: "muted" }, "Connect Claude, Cursor or any MCP client to this server. It signs in with one of your API keys above, so use a read-only key if the assistant should only look. Each tool call uses that key's own permissions."),
+      h("p", {}, h("b", {}, "Easiest: "), "add the server address below as a custom connector in Claude (Settings, Connectors) or any client that supports OAuth. You sign in here, approve, and can disconnect it any time from Account. No key to copy."),
+      copyable("Server address", U),
+      h("p", { class: "muted" }, "Prefer a fixed key? Create one above and use these instead."),
+      copyable("Claude Code", `claude mcp add --transport http appanel ${U} --header "Authorization: Bearer ${K}"`),
+      copyable("Claude Desktop (claude_desktop_config.json)", JSON.stringify({ mcpServers: { appanel: { command: "npx", args: ["-y", "mcp-remote", U, "--header", "Authorization: Bearer " + K] } } }, null, 2)),
+      copyable("Cursor, Windsurf and other clients that accept a URL", JSON.stringify({ mcpServers: { appanel: { url: U, headers: { Authorization: "Bearer " + K } } } }, null, 2)),
+      copyable("Test from a terminal", `curl -s ${U} -H "Authorization: Bearer ${K}" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`),
+      h("h3", {}, "Tools the assistant gets"),
+      h("div", { class: "checks" }, m.tools.map((t) => h("div", { class: "check" }, h("span", { class: "sig" }), h("div", { class: "what" }, h("b", {}, t.name), h("span", {}, t.description))))));
+  }).catch((x) => card.replaceChildren(h("h2", {}, "MCP for AI assistants"), h("div", { class: "msg err" }, x.message)));
+  return card;
 }

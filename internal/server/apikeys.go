@@ -38,6 +38,7 @@ var sessionOnly = map[string]bool{
 	"PUT /api/settings": true, "PUT /api/alerts": true, "POST /api/alerts/test/{channel}": true,
 	"GET /api/ai": true, "PUT /api/ai": true, "POST /api/ai/test": true, "POST /api/ai/chat": true,
 	"GET /api/users": true, "POST /api/users": true, "PUT /api/users/{id}": true, "DELETE /api/users/{id}": true,
+	"GET /api/oauth/authorize-info": true, "POST /api/oauth/approve": true, "GET /api/oauth/grants": true, "DELETE /api/oauth/grants/{id}": true,
 	"GET /api/keys": true, "POST /api/keys": true, "DELETE /api/keys/{id}": true,
 }
 
@@ -47,6 +48,9 @@ func (s *Server) keyAuth(w http.ResponseWriter, r *http.Request, tok string) (st
 	ip := s.clientIP(r)
 	if s.throttled(w, ip) {
 		return store.User{}, false
+	}
+	if strings.HasPrefix(tok, oauthAccessPrefix) {
+		return s.oauthAuth(w, r, tok)
 	}
 	k, ok := s.st.APIKeyByHash(hashKey(tok))
 	if !ok || !strings.HasPrefix(tok, keyPrefix) {
@@ -58,7 +62,8 @@ func (s *Server) keyAuth(w http.ResponseWriter, r *http.Request, tok string) (st
 		writeErr(w, http.StatusForbidden, "this needs a signed-in browser session, not an API key")
 		return store.User{}, false
 	}
-	if k.Scope == "read" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	// MCP carries reads as POSTs; its forwarded calls are checked one by one.
+	if k.Scope == "read" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Pattern != "POST /mcp" {
 		writeErr(w, http.StatusForbidden, "this API key is read-only")
 		return store.User{}, false
 	}

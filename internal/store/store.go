@@ -30,13 +30,15 @@ type User struct {
 }
 
 type data struct {
-	NextID      int64        `json:"next_id"`
-	Users       []User       `json:"users"`
-	Sites       []Site       `json:"sites"`
-	CronJobs    []CronJob    `json:"cron_jobs"`
-	Deployments []Deployment `json:"deployments"`
-	APIKeys     []APIKey     `json:"api_keys"`
-	Settings    Settings     `json:"settings"`
+	NextID       int64         `json:"next_id"`
+	Users        []User        `json:"users"`
+	Sites        []Site        `json:"sites"`
+	CronJobs     []CronJob     `json:"cron_jobs"`
+	Deployments  []Deployment  `json:"deployments"`
+	APIKeys      []APIKey      `json:"api_keys"`
+	OAuthClients []OAuthClient `json:"oauth_clients,omitempty"`
+	OAuthGrants  []OAuthGrant  `json:"oauth_grants,omitempty"`
+	Settings     Settings      `json:"settings"`
 }
 
 // Store is a concurrency-safe JSON-file store.
@@ -175,7 +177,7 @@ func (s *Store) ListUsers() []User {
 func (s *Store) DeleteUser(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	oldU, oldK := append([]User(nil), s.d.Users...), append([]APIKey(nil), s.d.APIKeys...)
+	oldU, oldK, oldG := append([]User(nil), s.d.Users...), append([]APIKey(nil), s.d.APIKeys...), append([]OAuthGrant(nil), s.d.OAuthGrants...)
 	found := false
 	users := s.d.Users[:0:0]
 	for _, u := range s.d.Users {
@@ -194,9 +196,15 @@ func (s *Store) DeleteUser(id int64) error {
 			keys = append(keys, k)
 		}
 	}
-	s.d.Users, s.d.APIKeys = users, keys
+	grants := s.d.OAuthGrants[:0:0]
+	for _, g := range s.d.OAuthGrants {
+		if g.UserID != id {
+			grants = append(grants, g)
+		}
+	}
+	s.d.Users, s.d.APIKeys, s.d.OAuthGrants = users, keys, grants
 	if err := s.save(); err != nil {
-		s.d.Users, s.d.APIKeys = oldU, oldK
+		s.d.Users, s.d.APIKeys, s.d.OAuthGrants = oldU, oldK, oldG
 		return err
 	}
 	return nil

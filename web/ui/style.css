@@ -432,3 +432,9 @@ pre.log.live { max-height: 62vh; min-height: 200px; }
 .empty .row { justify-content: center; }
 .card code, .card .mono { overflow-wrap: anywhere; word-break: break-word; }
 .card p { overflow-wrap: anywhere; }
+.row.between { justify-content: space-between; align-items: center; margin: 14px 0 6px; }
+.card h3 { margin: 22px 0 6px; font-size: 15px; }
+.auth.auth-solo { grid-template-columns: 1fr; background: var(--surface); }
+.auth-solo .card { max-width: 420px; }
+.check-row { display: flex; align-items: center; gap: 10px; margin: 16px 0 20px; cursor: pointer; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--teal); }
