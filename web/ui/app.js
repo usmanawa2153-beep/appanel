@@ -1035,7 +1035,7 @@ function terminalView(view) {
     h("div", { class: "page-head" }, h("h1", { class: "page-title" }, "Terminal"),
       h("div", { class: "row" }, status, h("button", { class: "btn sm", onclick: connect }, "Reconnect"))),
     host,
-    h("p", { class: "muted" }, "Runs as the panel's user (root). Full-screen programs like vim, nano and htop are not supported yet."));
+    h("p", { class: "muted" }, "Runs as the panel's user (root)."));
 
   const ro = new ResizeObserver(() => { if (term) term.fit(); });
   ro.observe(host);

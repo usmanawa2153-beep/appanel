@@ -43,7 +43,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | Redesigned interface: top bar with search, status and theme, grouped sidebar, dialogs and toasts, Ctrl+K quick jump, redesigned sign-in, light and dark themes, mobile layout | done |
 | Free SSL: Let's Encrypt via Certbot (HTTP-01), expiry shown in the panel, "Force HTTPS", auto-renewal | done |
 | One-click "Install Nginx & Certbot" (and optionally PHP-FPM) from the panel | done |
-| Full-screen terminal programs (vim, nano, htop) | not yet |
+| Full-screen terminal programs (vim, nano, htop, less, top) | done |
 | Everything else in the roadmap | planned |
 
 ## Hosting a website

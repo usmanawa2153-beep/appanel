@@ -1,9 +1,12 @@
 "use strict";
 /* A small terminal emulator for the web terminal.
-   Covers what a shell session needs: colours, cursor movement, line erase,
-   readline redraws, clear. It does NOT implement the alternate screen, so
-   full-screen programs (vim, htop, nano) are not supported yet.
+   Covers a shell session (colours, cursor movement, readline redraws) and
+   full-screen programs (vim, nano, htop, less, top): alternate screen,
+   scroll regions, application cursor keys, bracketed paste, line drawing,
+   cursor and device queries. No mouse, no wide (CJK) characters.
    All output is written with textContent, never innerHTML. */
+
+const LINE_DRAW = { q: "─", x: "│", l: "┌", k: "┐", m: "└", j: "┘", t: "├", u: "┤", v: "┴", w: "┬", n: "┼", a: "▒", "`": "◆", o: "⎺", s: "⎽", f: "°", g: "±", h: "▒", y: "≤", z: "≥", "~": "·" };
 
 const ANSI16 = ["#2b303b", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
   "#5c6370", "#ff7b86", "#b5e890", "#f5d78e", "#7cc4ff", "#d98cf0", "#6fd2de", "#ffffff"];
@@ -39,6 +42,14 @@ class WebTerminal {
     this.dec = new TextDecoder("utf-8");
     this.state = 0; // 0 text, 1 ESC, 2 CSI, 3 OSC, 4 OSC+ESC, 5 skip-one
     this.csi = "";
+    this.alt = false;       // alternate screen active
+    this.saved = null;      // the normal screen while the alternate one is shown
+    this.curSaved = null;   // ESC 7
+    this.region = null;     // [top, bottom] scroll region, alternate screen only
+    this.appCursor = false; // DECCKM: arrows send ESC O x
+    this.bracketed = false; // bracketed paste
+    this.curHidden = false;
+    this.lineDraw = false;  // ESC ( 0
     this.dirty = new Set();
     this.full = true;
     this.raf = 0;
@@ -66,6 +77,7 @@ class WebTerminal {
     const rows = Math.max(5, Math.floor(innerH / LINE_HEIGHT));
     if (cols !== this.cols || rows !== this.rows) {
       this.cols = cols; this.rows = rows;
+      if (this.alt) this.fitAlt();
       if (this.onResize) this.onResize(cols, rows);
     }
   }
@@ -76,7 +88,7 @@ class WebTerminal {
     h.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && String(getSelection()).length) return; // copy
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return; // paste event handles it
-      const s = keyToString(e);
+      const s = keyToString(e, this.appCursor);
       if (s == null) return;
       e.preventDefault();
       this.type(s);
@@ -114,8 +126,16 @@ class WebTerminal {
       case 1:
         if (ch === "[") { this.state = 2; this.csi = ""; }
         else if (ch === "]") this.state = 3;
-        else if (ch === "(" || ch === ")" || ch === "#") this.state = 5;
-        else this.state = 0; // ESC 7 / 8 / = / > ... ignored
+        else if (ch === "(") this.state = 6;
+        else if (ch === ")" || ch === "#") this.state = 5;
+        else {
+          this.state = 0;
+          if (ch === "7") this.curSaved = [this.r - this.top(), this.c];
+          else if (ch === "8" && this.curSaved) this.moveTo(this.curSaved[0], this.curSaved[1]);
+          else if (ch === "D") this.index();
+          else if (ch === "M") this.reverseIndex();
+          else if (ch === "E") { this.c = 0; this.index(); }
+        }
         return;
       case 2:
         if (code >= 0x40 && code <= 0x7e) { this.state = 0; this.runCSI(ch, this.csi); }
@@ -128,14 +148,81 @@ class WebTerminal {
       case 4:
         this.state = 0; // ESC \ terminates the OSC string
         return;
+      case 6: // ESC ( x : choose the G0 character set
+        this.lineDraw = ch === "0";
+        this.state = 0;
+        return;
       default:
         this.state = 0;
     }
   }
 
+  /* ---------- screen model ---------- */
+  blankRows(n) { return Array.from({ length: n }, () => this.blank()); }
+
+  enterAlt() {
+    if (this.alt) return;
+    this.saved = { lines: this.lines, r: this.r, c: this.c, cur: this.curSaved };
+    this.alt = true;
+    this.lines = this.blankRows(this.rows);
+    this.r = 0; this.c = 0; this.region = null; this.full = true;
+    this.scroller.scrollTop = 0;
+  }
+
+  leaveAlt() {
+    if (!this.alt) return;
+    this.alt = false;
+    this.lines = this.saved.lines; this.r = this.saved.r; this.c = this.saved.c; this.curSaved = this.saved.cur;
+    this.saved = null; this.region = null; this.full = true; this.curHidden = false;
+  }
+
+  fitAlt() {
+    while (this.lines.length < this.rows) this.lines.push(this.blank());
+    this.lines.length = this.rows;
+    this.r = Math.min(this.r, this.rows - 1);
+    this.region = null; this.full = true;
+  }
+
+  regionBounds() { return this.alt && this.region ? this.region : [0, this.rows - 1]; }
+
+  // Absolute row index of screen row y (0 based).
+  moveTo(y, x) {
+    this.dirty.add(this.r);
+    this.r = this.top() + Math.max(0, Math.min(this.alt ? this.rows - 1 : 1e9, y));
+    this.ensureRow(this.r);
+    this.c = Math.max(0, Math.min(this.cols - 1, x));
+    this.dirty.add(this.r);
+  }
+
+  scrollUp(n, from, to) { // lines move up inside [from, to]
+    for (let i = 0; i < n; i++) { this.lines.splice(from, 1); this.lines.splice(to, 0, this.blank()); }
+    for (let i = from; i <= to; i++) this.dirty.add(i);
+  }
+
+  scrollDown(n, from, to) {
+    for (let i = 0; i < n; i++) { this.lines.splice(to, 1); this.lines.splice(from, 0, this.blank()); }
+    for (let i = from; i <= to; i++) this.dirty.add(i);
+  }
+
+  index() { this.lineFeed(); }
+
+  reverseIndex() {
+    const [top] = this.regionBounds();
+    if (this.alt && this.r === top) this.scrollDown(1, top, this.regionBounds()[1]);
+    else if (this.r > this.top()) { this.dirty.add(this.r); this.r--; this.dirty.add(this.r); }
+  }
+
   ensureRow(r) { while (this.lines.length <= r) this.lines.push(this.blank()); }
 
   lineFeed() {
+    if (this.alt) {
+      const [top, bottom] = this.regionBounds();
+      if (this.r === bottom) { this.scrollUp(1, top, bottom); return; }
+      this.dirty.add(this.r);
+      if (this.r < this.rows - 1) this.r++;
+      this.dirty.add(this.r);
+      return;
+    }
     this.dirty.add(this.r);
     this.r++;
     this.ensureRow(this.r);
@@ -151,17 +238,18 @@ class WebTerminal {
     this.ensureRow(this.r);
     const ln = this.lines[this.r];
     while (ln.ch.length < this.c) { ln.ch.push(" "); ln.st.push(""); }
-    ln.ch[this.c] = ch;
+    ln.ch[this.c] = this.lineDraw && LINE_DRAW[ch] ? LINE_DRAW[ch] : ch;
     ln.st[this.c] = this.penKey;
     this.c++;
     this.dirty.add(this.r);
   }
 
-  top() { return Math.max(0, this.lines.length - this.rows); }
+  top() { return this.alt ? 0 : Math.max(0, this.lines.length - this.rows); }
 
   runCSI(final, raw) {
-    const priv = raw[0] === "?" || raw[0] === ">" || raw[0] === "=";
-    if (priv) return; // mode switches (bracketed paste, cursor visibility, alt screen) are ignored
+    if (raw[0] === "?" && (final === "h" || final === "l")) { this.setModes(raw.slice(1), final === "h"); return; }
+    if (raw[0] === ">" && final === "c") { this.type("\x1b[>0;0;0c"); return; }
+    if (raw[0] === "?" || raw[0] === ">" || raw[0] === "=") return;
     const p = raw === "" ? [] : raw.split(";").map((x) => (x === "" ? 0 : parseInt(x, 10) || 0));
     const n = Math.max(1, p[0] || 1);
     this.ensureRow(this.r);
@@ -169,19 +257,12 @@ class WebTerminal {
     switch (final) {
       case "m": this.sgr(p.length ? p : [0]); break;
       case "A": this.dirty.add(this.r); this.r = Math.max(0, this.r - n); this.dirty.add(this.r); break;
-      case "B": this.dirty.add(this.r); this.r += n; this.ensureRow(this.r); this.dirty.add(this.r); break;
+      case "B": this.dirty.add(this.r); this.r += n; if (this.alt) this.r = Math.min(this.r, this.rows - 1); this.ensureRow(this.r); this.dirty.add(this.r); break;
       case "C": this.c = Math.min(this.cols - 1, this.c + n); this.dirty.add(this.r); break;
       case "D": this.c = Math.max(0, this.c - n); this.dirty.add(this.r); break;
       case "G": this.c = Math.min(this.cols - 1, n - 1); this.dirty.add(this.r); break;
-      case "d": this.dirty.add(this.r); this.r = this.top() + n - 1; this.ensureRow(this.r); this.dirty.add(this.r); break;
-      case "H": case "f": {
-        this.dirty.add(this.r);
-        this.r = this.top() + Math.max(1, p[0] || 1) - 1;
-        this.c = Math.min(this.cols - 1, Math.max(1, p[1] || 1) - 1);
-        this.ensureRow(this.r);
-        this.dirty.add(this.r);
-        break;
-      }
+      case "d": this.moveTo(n - 1, this.c); break;
+      case "H": case "f": this.moveTo(Math.max(1, p[0] || 1) - 1, Math.max(1, p[1] || 1) - 1); break;
       case "K": {
         const mode = p[0] || 0;
         if (mode === 0) { ln.ch.length = Math.min(ln.ch.length, this.c); ln.st.length = ln.ch.length; }
@@ -192,7 +273,17 @@ class WebTerminal {
       }
       case "J": {
         const mode = p[0] || 0;
-        if (mode === 2 || mode === 3) {
+        if (this.alt) {
+          if (mode === 2 || mode === 3) this.lines = this.blankRows(this.rows);
+          else if (mode === 0) {
+            ln.ch.length = Math.min(ln.ch.length, this.c); ln.st.length = ln.ch.length;
+            for (let i = this.r + 1; i < this.rows; i++) this.lines[i] = this.blank();
+          } else {
+            for (let i = 0; i < this.r; i++) this.lines[i] = this.blank();
+            for (let i = 0; i <= this.c && i < ln.ch.length; i++) { ln.ch[i] = " "; ln.st[i] = ""; }
+          }
+          this.full = true;
+        } else if (mode === 2 || mode === 3) {
           this.lines = [this.blank()]; this.r = 0; this.full = true;
         } else if (mode === 0) {
           ln.ch.length = Math.min(ln.ch.length, this.c); ln.st.length = ln.ch.length;
@@ -202,6 +293,34 @@ class WebTerminal {
           for (let i = 0; i <= this.c && i < ln.ch.length; i++) { ln.ch[i] = " "; ln.st[i] = ""; }
           this.full = true;
         }
+        break;
+      }
+      case "n":
+        if (p[0] === 6) this.type(`\x1b[${this.r - this.top() + 1};${this.c + 1}R`);
+        else if (p[0] === 5) this.type("\x1b[0n");
+        break;
+      case "c": if (!p[0]) this.type("\x1b[?1;2c"); break;
+      case "E": this.moveTo(this.r - this.top() + n, 0); break;
+      case "F": this.moveTo(this.r - this.top() - n, 0); break;
+      case "s": this.curSaved = [this.r - this.top(), this.c]; break;
+      case "u": if (this.curSaved) this.moveTo(this.curSaved[0], this.curSaved[1]); break;
+      case "r": // scroll region
+        if (this.alt) {
+          const t = Math.max(1, p[0] || 1) - 1, b = Math.min(this.rows, p[1] || this.rows) - 1;
+          this.region = t < b ? [t, b] : null;
+          this.moveTo(0, 0);
+        }
+        break;
+      case "S": { const [a, b] = this.regionBounds(); if (this.alt) this.scrollUp(n, a, b); break; }
+      case "T": { const [a, b] = this.regionBounds(); if (this.alt) this.scrollDown(n, a, b); break; }
+      case "L": { // insert lines at the cursor
+        const [, b] = this.regionBounds();
+        if (this.alt && this.r <= b) this.scrollDown(Math.min(n, b - this.r + 1), this.r, b);
+        break;
+      }
+      case "M": { // delete lines at the cursor
+        const [, b] = this.regionBounds();
+        if (this.alt && this.r <= b) this.scrollUp(Math.min(n, b - this.r + 1), this.r, b);
         break;
       }
       case "P": ln.ch.splice(this.c, n); ln.st.splice(this.c, n); this.dirty.add(this.r); break;
@@ -214,6 +333,18 @@ class WebTerminal {
       }
       case "X": for (let i = this.c; i < this.c + n && i < ln.ch.length; i++) { ln.ch[i] = " "; } this.dirty.add(this.r); break;
       default: break; // everything else is ignored
+    }
+  }
+
+  setModes(raw, on) {
+    for (const m of raw.split(";")) {
+      switch (parseInt(m, 10)) {
+        case 1: this.appCursor = on; break;
+        case 25: this.curHidden = !on; this.dirty.add(this.r); break;
+        case 47: case 1047: case 1049: on ? this.enterAlt() : this.leaveAlt(); break;
+        case 2004: this.bracketed = on; break;
+        default: break; // mouse, focus reporting, wrap and the rest are ignored
+      }
     }
   }
 
@@ -255,7 +386,7 @@ class WebTerminal {
   }
 
   render() {
-    const stick = this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < LINE_HEIGHT * 2;
+    const stick = !this.alt && this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < LINE_HEIGHT * 2;
     if (this.full) {
       for (const el of this.els) el.remove();
       this.els = [];
@@ -288,7 +419,7 @@ class WebTerminal {
     const row = document.createElement("div");
     row.className = "term-row";
     const ln = this.lines[i];
-    const cur = i === this.r ? this.c : -1;
+    const cur = i === this.r && !this.curHidden ? this.c : -1;
     const len = Math.max(ln.ch.length, cur + 1);
     let run = "", runKey = null, runCur = false;
     const flush = () => {
@@ -330,9 +461,19 @@ const KEYS = {
   Home: "\x1b[H", End: "\x1b[F", Delete: "\x1b[3~", Insert: "\x1b[2~", PageUp: "\x1b[5~", PageDown: "\x1b[6~",
 };
 
-function keyToString(e) {
+const FKEYS = { F1: "\x1bOP", F2: "\x1bOQ", F3: "\x1bOR", F4: "\x1bOS", F5: "\x1b[15~", F6: "\x1b[17~", F7: "\x1b[18~", F8: "\x1b[19~", F9: "\x1b[20~", F10: "\x1b[21~", F11: "\x1b[23~", F12: "\x1b[24~" };
+const ARROWS = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" };
+
+function keyToString(e, appCursor) {
   const k = e.key;
   if (e.metaKey) return null;
+  if (FKEYS[k]) return FKEYS[k];
+  if (k === "Tab" && e.shiftKey) return "\x1b[Z";
+  if (ARROWS[k]) {
+    const mod = 1 + (e.shiftKey ? 1 : 0) + (e.altKey ? 2 : 0) + (e.ctrlKey ? 4 : 0);
+    if (mod > 1) return `\x1b[1;${mod}${ARROWS[k]}`;
+    return (appCursor ? "\x1bO" : "\x1b[") + ARROWS[k];
+  }
   if (e.ctrlKey && !e.altKey && k.length === 1) {
     const c = k.toLowerCase().charCodeAt(0);
     if (c >= 97 && c <= 122) return String.fromCharCode(c - 96);
