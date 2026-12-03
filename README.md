@@ -23,7 +23,7 @@ A self-hosted hosting control panel for Ubuntu and Debian servers, in the spirit
 | Firewall (ufw): install, on/off, add/delete rules, quick presets; SSH and the panel port can never be closed by mistake | done |
 | Databases: install MariaDB/MySQL or PostgreSQL, create a database + user with a generated password (shown once), reset password, delete | done |
 | Backups: site files (tar.gz) and database dumps, download, restore, delete; one-click nightly backups keeping the newest 7 (`appanel backup-all`) | done |
-| DNS (Cloudflare): connect an API token, list domains, add/edit/delete records, one-click "point this name to my server" | done |
+| DNS: connect Cloudflare, DigitalOcean or Vultr with an API token, list domains, add/edit/delete records, one-click "point this name to my server" | done |
 | Wildcard SSL: one certificate for `domain` and `*.domain` via Cloudflare DNS-01; subdomain sites can reuse it with one click | done |
 | Panel domain: open the panel at `https://your-domain/secret-path/` with a real certificate; once attached the server's IP address no longer opens the panel (CLI: `appanel domain set`, or Settings) | done |
 | Custom login URL: choose your own secret path or generate one (CLI: `appanel path set`, or Settings) | done |
@@ -121,7 +121,7 @@ Found a vulnerability? Please open a private security advisory on GitHub rather 
 ## Roadmap
 
 1. **Phase 1:** installer, Go agent, auth, dashboard, File Manager, web terminal *(done, apart from full-screen terminal apps)*
-2. **Phase 2:** websites on Nginx, Let's Encrypt SSL *(done)*; Cloudflare DNS and wildcard certificates *(done)*; other DNS providers *(later)*
+2. **Phase 2:** websites on Nginx, Let's Encrypt SSL *(done)*; Cloudflare DNS and wildcard certificates *(done)*; DigitalOcean and Vultr DNS *(done; Namecheap, GoDaddy and Route 53 later)*
 3. **Phase 3:** MySQL/Postgres and a database manager, cron, firewall, backups
 4. **Phase 4:** Node/Python/Docker app deploy, process manager, one-click apps
 5. **Phase 5:** Telegram/email alerts, AI assistant, REST API + CLI, multi-user accounts

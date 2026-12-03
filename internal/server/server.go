@@ -55,6 +55,7 @@ type Server struct {
 	mux     *http.ServeMux // for in-process calls (MCP)
 	codes   codeBox        // OAuth authorization codes
 	dns     *dns.Client
+	dnsBase map[string]string // test overrides of provider API addresses
 	dataDir string
 	up      *updater.Updater
 	wp      *apps.WordPress
@@ -168,6 +169,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dns", s.authed(s.handleDNSStatus))
 	mux.HandleFunc("PUT /api/dns/token", s.authed(s.handleDNSToken))
 	mux.HandleFunc("DELETE /api/dns/token", s.authed(s.handleDNSTokenDelete))
+	mux.HandleFunc("PUT /api/dns/provider", s.authed(s.handleDNSProvider))
 	mux.HandleFunc("GET /api/dns/zones", s.authed(s.handleDNSZones))
 	mux.HandleFunc("GET /api/dns/zones/{zone}/records", s.authed(s.handleDNSRecords))
 	mux.HandleFunc("POST /api/dns/zones/{zone}/records", s.authed(s.handleDNSCreate))

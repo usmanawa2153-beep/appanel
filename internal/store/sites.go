@@ -44,9 +44,13 @@ func (s Site) Names() []string { return append([]string{s.Domain}, s.Aliases...)
 type Settings struct {
 	ACMEEmail string `json:"acme_email,omitempty"`
 	// CloudflareToken is never sent to the browser.
-	CloudflareToken string      `json:"cloudflare_token,omitempty"`
-	Alerts          AlertConfig `json:"alerts"`
-	AI              AIConfig    `json:"ai"`
+	CloudflareToken string `json:"cloudflare_token,omitempty"`
+	// DNSProvider is the host the DNS page manages ("" means Cloudflare).
+	DNSProvider string `json:"dns_provider,omitempty"`
+	// DNSTokens holds tokens for the other hosts, by provider id. Never sent to the browser.
+	DNSTokens map[string]string `json:"dns_tokens,omitempty"`
+	Alerts    AlertConfig       `json:"alerts"`
+	AI        AIConfig          `json:"ai"`
 }
 
 // Settings returns the panel settings.

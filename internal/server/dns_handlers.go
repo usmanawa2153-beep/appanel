@@ -29,24 +29,95 @@ func (s *Server) dnsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 40*time.Second)
 }
 
-func (s *Server) handleDNSStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"configured": s.st.Settings().CloudflareToken != "", "server_ip": dns.PublicIPv4()})
+// providerID is the host the DNS page is working with.
+func (s *Server) providerID() string {
+	if id := s.st.Settings().DNSProvider; dns.ProviderName(id) != "" {
+		return id
+	}
+	return "cloudflare"
 }
 
-// handleDNSToken verifies a token with Cloudflare before saving it.
-func (s *Server) handleDNSToken(w http.ResponseWriter, r *http.Request) {
+func (s *Server) tokenFor(id string) string {
+	st := s.st.Settings()
+	if id == "cloudflare" {
+		return st.CloudflareToken
+	}
+	return st.DNSTokens[id]
+}
+
+// prov returns a client for the active host.
+func (s *Server) prov() dns.Provider {
+	id := s.providerID()
+	if id == "cloudflare" {
+		return s.dns
+	}
+	p, _ := dns.NewProvider(id, s.dnsBase[id], func() string { return s.tokenFor(id) })
+	return p
+}
+
+func (s *Server) handleDNSStatus(w http.ResponseWriter, _ *http.Request) {
+	type row struct {
+		dns.Info
+		Configured bool `json:"configured"`
+	}
+	rows := []row{}
+	for _, p := range dns.Providers() {
+		rows = append(rows, row{p, s.tokenFor(p.ID) != ""})
+	}
+	id := s.providerID()
+	writeJSON(w, http.StatusOK, map[string]any{"provider": id, "configured": s.tokenFor(id) != "", "providers": rows, "server_ip": dns.PublicIPv4()})
+}
+
+// handleDNSProvider chooses which host the DNS page manages.
+func (s *Server) handleDNSProvider(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Token string `json:"token"`
+		Provider string `json:"provider"`
 	}
 	if !decode(w, r, maxJSON, &in) {
 		return
 	}
-	tok := strings.TrimSpace(in.Token)
-	if len(tok) < 20 || len(tok) > 200 || strings.ContainsAny(tok, " \t\r\n\"") {
-		writeErr(w, http.StatusBadRequest, "that does not look like a Cloudflare API token")
+	if dns.ProviderName(in.Provider) == "" {
+		writeErr(w, http.StatusBadRequest, "unknown DNS provider")
 		return
 	}
-	probe := &dns.Client{BaseURL: s.dns.BaseURL, Token: func() string { return tok }, HTTP: s.dns.HTTP}
+	st := s.st.Settings()
+	st.DNSProvider = in.Provider
+	if err := s.st.SetSettings(st); err != nil {
+		writeErr(w, http.StatusInternalServerError, "could not save")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleDNSToken verifies a token with the host before saving it.
+func (s *Server) handleDNSToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Provider string `json:"provider"`
+		Token    string `json:"token"`
+	}
+	if !decode(w, r, maxJSON, &in) {
+		return
+	}
+	id := in.Provider
+	if id == "" {
+		id = "cloudflare"
+	}
+	name := dns.ProviderName(id)
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "unknown DNS provider")
+		return
+	}
+	tok := strings.TrimSpace(in.Token)
+	if len(tok) < 20 || len(tok) > 300 || strings.ContainsAny(tok, " \t\r\n\"") {
+		writeErr(w, http.StatusBadRequest, "that does not look like a "+name+" API token")
+		return
+	}
+	var probe dns.Provider
+	if id == "cloudflare" {
+		probe = &dns.Client{BaseURL: s.dns.BaseURL, Token: func() string { return tok }, HTTP: s.dns.HTTP}
+	} else {
+		probe, _ = dns.NewProvider(id, s.dnsBase[id], func() string { return tok })
+	}
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
 	if err := probe.Verify(ctx); err != nil {
@@ -54,30 +125,51 @@ func (s *Server) handleDNSToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.st.Settings()
-	st.CloudflareToken = tok
+	if id == "cloudflare" {
+		st.CloudflareToken = tok
+	} else {
+		toks := map[string]string{}
+		for k, v := range st.DNSTokens {
+			toks[k] = v
+		}
+		toks[id] = tok
+		st.DNSTokens = toks
+	}
+	st.DNSProvider = id
 	if err := s.st.SetSettings(st); err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not save")
 		return
 	}
-	logf("cloudflare token saved by %s", userFrom(r).Username)
+	logf("%s token saved by %s", id, userFrom(r).Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleDNSTokenDelete(w http.ResponseWriter, r *http.Request) {
+	id := s.providerID()
 	st := s.st.Settings()
-	st.CloudflareToken = ""
+	if id == "cloudflare" {
+		st.CloudflareToken = ""
+	} else {
+		toks := map[string]string{}
+		for k, v := range st.DNSTokens {
+			if k != id {
+				toks[k] = v
+			}
+		}
+		st.DNSTokens = toks
+	}
 	if err := s.st.SetSettings(st); err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not save")
 		return
 	}
-	logf("cloudflare token removed by %s", userFrom(r).Username)
+	logf("%s token removed by %s", id, userFrom(r).Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleDNSZones(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	z, err := s.dns.Zones(ctx)
+	z, err := s.prov().Zones(ctx)
 	if err != nil {
 		s.dnsErr(w, err)
 		return
@@ -88,7 +180,7 @@ func (s *Server) handleDNSZones(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDNSRecords(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	recs, err := s.dns.Records(ctx, r.PathValue("zone"))
+	recs, err := s.prov().Records(ctx, r.PathValue("zone"))
 	if err != nil {
 		s.dnsErr(w, err)
 		return
@@ -103,7 +195,7 @@ func (s *Server) handleDNSCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	rec, err := s.dns.CreateRecord(ctx, r.PathValue("zone"), in)
+	rec, err := s.prov().CreateRecord(ctx, r.PathValue("zone"), in)
 	if err != nil {
 		s.dnsErr(w, err)
 		return
@@ -119,7 +211,7 @@ func (s *Server) handleDNSUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	rec, err := s.dns.UpdateRecord(ctx, r.PathValue("zone"), r.PathValue("id"), in)
+	rec, err := s.prov().UpdateRecord(ctx, r.PathValue("zone"), r.PathValue("id"), in)
 	if err != nil {
 		s.dnsErr(w, err)
 		return
@@ -131,7 +223,7 @@ func (s *Server) handleDNSUpdate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDNSDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	if err := s.dns.DeleteRecord(ctx, r.PathValue("zone"), r.PathValue("id")); err != nil {
+	if err := s.prov().DeleteRecord(ctx, r.PathValue("zone"), r.PathValue("id")); err != nil {
 		s.dnsErr(w, err)
 		return
 	}
@@ -150,7 +242,7 @@ func (s *Server) handleDNSPoint(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.dnsCtx(r)
 	defer cancel()
-	rec, how, err := s.dns.PointToServer(ctx, r.PathValue("zone"), strings.TrimSpace(in.Name), strings.TrimSpace(in.IP), in.Proxied)
+	rec, how, err := s.prov().PointToServer(ctx, r.PathValue("zone"), strings.TrimSpace(in.Name), strings.TrimSpace(in.IP), in.Proxied)
 	if err != nil {
 		s.dnsErr(w, err)
 		return

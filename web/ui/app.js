@@ -762,26 +762,31 @@ function appsView(view) {
     h("div", { class: "row" }, h("label", { class: "row" }, ssl, "Get a free HTTPS certificate"), btn))));
 }
 
-/* ---- dns (Cloudflare) ---- */
+/* ---- dns (Cloudflare, DigitalOcean, Vultr) ---- */
 function dnsView(view) {
   const notice = h("div");
   const say = (m, ok) => notice.replaceChildren(...(m ? [h("div", { class: "msg " + (ok ? "ok" : "err") }, m)] : []));
   const body = h("div");
-  view.append(ui.pageHead("DNS", "Manage DNS records for domains on your Cloudflare account."), notice, body);
-  let zoneId = "", serverIp = "";
+  view.append(ui.pageHead("DNS", "Manage DNS records at your DNS host."), notice, body);
+  let zoneId = "", serverIp = "", prov = { id: "cloudflare", name: "Cloudflare", proxy: true, types: ["A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA"], help: "" };
 
   async function load() {
     let st;
     try { st = await api.get("api/dns"); } catch (x) { body.replaceChildren(h("div", { class: "msg err" }, x.message)); return; }
     serverIp = st.server_ip || "";
+    prov = st.providers.find((p) => p.id === st.provider) || prov;
+    const pick = h("select", { "aria-label": "DNS host" }, st.providers.map((p) => h("option", { value: p.id }, p.name + (p.configured ? "" : " (not connected)"))));
+    pick.value = prov.id;
+    pick.addEventListener("change", async () => { try { await api.put("api/dns/provider", { provider: pick.value }); zoneId = ""; say(""); load(); } catch (x) { say(x.message); } });
+    const hostRow = h("div", { class: "card" }, h("label", { class: "field" }, h("span", {}, "DNS host"), pick));
     if (!st.configured) {
-      const tok = h("input", { type: "password", placeholder: "Cloudflare API token", autocomplete: "off" });
+      const tok = h("input", { type: "password", placeholder: prov.name + " API token", autocomplete: "off" });
       const b = h("button", { class: "btn primary", type: "submit" }, "Verify and save");
-      body.replaceChildren(h("div", { class: "card setup" }, h("h2", {}, "Connect Cloudflare"),
-        h("p", { class: "muted" }, "Create a token at Cloudflare → My Profile → API Tokens, using the template “Edit zone DNS” (or permissions Zone:Read and DNS:Edit). The token is checked with Cloudflare, stored only on this server and never shown again."),
+      body.replaceChildren(hostRow, h("div", { class: "card setup" }, h("h2", {}, "Connect " + prov.name),
+        h("p", { class: "muted" }, prov.help + " The token is checked with " + prov.name + ", stored only on this server and never shown again."),
         h("form", { onsubmit: async (e) => {
           e.preventDefault(); b.disabled = true; say("Checking the token…", true);
-          try { await api.put("api/dns/token", { token: tok.value }); say("Connected.", true); load(); } catch (x) { say(x.message); } finally { b.disabled = false; }
+          try { await api.put("api/dns/token", { provider: prov.id, token: tok.value }); say("Connected.", true); load(); } catch (x) { say(x.message); } finally { b.disabled = false; }
         } }, h("label", { class: "field" }, h("span", {}, "API token"), tok), b)));
       return;
     }
@@ -792,11 +797,11 @@ function dnsView(view) {
     sel.value = zoneId;
     sel.addEventListener("change", () => { zoneId = sel.value; drawRecords(); });
     const disconnect = h("button", { class: "btn sm danger", onclick: async () => {
-      if (!await ui.confirm("Remove the saved Cloudflare token from this server?")) return;
+      if (!await ui.confirm(`Remove the saved ${prov.name} token from this server?`)) return;
       try { await api.del("api/dns/token"); zoneId = ""; load(); } catch (x) { say(x.message); }
     } }, "Disconnect");
     const recBox = h("div");
-    body.replaceChildren(h("div", { class: "card" }, h("div", { class: "row between" }, h("div", { class: "grow" }, h("label", { class: "field" }, h("span", {}, "Domain"), sel)), disconnect)), recBox);
+    body.replaceChildren(hostRow, h("div", { class: "card" }, h("div", { class: "row between" }, h("div", { class: "grow" }, h("label", { class: "field" }, h("span", {}, "Domain"), sel)), disconnect)), recBox);
     window.__dnsBox = recBox;
     if (zoneId) drawRecords(); else recBox.replaceChildren(h("p", { class: "muted" }, "No domains found for this token."));
   }
@@ -817,14 +822,14 @@ function dnsView(view) {
         try { const r = await api.post("api/dns/zones/" + zoneId + "/point", { name: pName.value, ip: pIp.value, proxied: pProxy.checked }); say("A record " + r.result + ".", true); drawRecords(); }
         catch (x) { say(x.message); } finally { pBtn.disabled = false; }
       } }, h("div", { class: "grid2" }, h("label", { class: "field" }, h("span", {}, "Name"), pName), h("label", { class: "field" }, h("span", {}, "IP address"), pIp)),
-      h("div", { class: "row" }, h("label", { class: "row" }, pProxy, "Proxied through Cloudflare"), pBtn)));
+      h("div", { class: "row" }, prov.proxy ? h("label", { class: "row" }, pProxy, "Proxied through Cloudflare") : null, pBtn)));
 
     function drawForm() {
-      const type = h("select", {}, ["A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA"].map((t) => h("option", { value: t }, t)));
+      const type = h("select", {}, prov.types.map((t) => h("option", { value: t }, t)));
       const name = h("input", { type: "text", autocomplete: "off", class: "mono" });
       const content = h("input", { type: "text", autocomplete: "off", class: "mono" });
       const prio = h("input", { type: "text", autocomplete: "off", placeholder: "MX only" });
-      const ttl = h("input", { type: "text", autocomplete: "off", placeholder: "1 = Auto" });
+      const ttl = h("input", { type: "text", autocomplete: "off", placeholder: prov.proxy ? "1 = Auto" : "Auto" });
       const prox = h("input", { type: "checkbox" });
       if (editing) { type.value = editing.type; name.value = editing.name; content.value = editing.content; prio.value = editing.priority ?? ""; ttl.value = editing.ttl; prox.checked = editing.proxied; }
       const btn = h("button", { class: "btn primary", type: "submit" }, editing ? "Save record" : "Add record");
@@ -841,7 +846,7 @@ function dnsView(view) {
           h("label", { class: "field" }, h("span", {}, "Type"), type), h("label", { class: "field" }, h("span", {}, "Name"), name),
           h("label", { class: "field" }, h("span", {}, "Content"), content), h("label", { class: "field" }, h("span", {}, "Priority"), prio),
           h("label", { class: "field" }, h("span", {}, "TTL (seconds)"), ttl)),
-        h("div", { class: "row" }, h("label", { class: "row" }, prox, "Proxied"), btn,
+        h("div", { class: "row" }, prov.proxy ? h("label", { class: "row" }, prox, "Proxied") : null, btn,
           editing ? h("button", { class: "btn", type: "button", onclick: () => { editing = null; drawForm(); } }, "Cancel") : null))));
     }
     drawForm();
