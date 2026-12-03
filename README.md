@@ -160,4 +160,5 @@ install.sh          installer for Ubuntu/Debian
 
 ## License
 
-Appanel is **source-available** under the [Elastic License 2.0](LICENSE). You can use, modify and share it freely, including on servers you run for your own or your clients' sites. You **cannot** offer Appanel itself to others as a hosted or managed service, and you must keep the license and copyright notices intact. Because ELv2 restricts that use, Appanel is not "open source" by the OSI definition, so we call it source-available.
+Appanel is open source under the [Apache License 2.0](LICENSE). You can use, modify, share and sell it, including offering it as a hosted service, as long as you keep the license and the [NOTICE](NOTICE) in place and mark files you changed. It comes with a patent grant and no warranty.
+
