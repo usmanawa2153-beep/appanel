@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/usmanawa2153-beep/appanel/internal/config"
 )
 
 func TestMCP(t *testing.T) {
@@ -119,5 +121,24 @@ func TestMCP(t *testing.T) {
 	r2.Body.Close()
 	if r2.StatusCode != http.StatusAccepted {
 		t.Errorf("notification = %d", r2.StatusCode)
+	}
+}
+
+func TestClientIPBehindProxy(t *testing.T) {
+	s := &Server{cfg: &config.Config{PanelDomain: "p.example.com"}}
+	r, _ := http.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	r.Header.Set("CF-Connecting-IP", "203.0.113.9")
+	r.Header.Set("X-Real-IP", "198.51.100.1")
+	if got := s.clientIP(r); got != "203.0.113.9" {
+		t.Errorf("tunnel ip = %q", got)
+	}
+	r.Header.Del("CF-Connecting-IP")
+	if got := s.clientIP(r); got != "198.51.100.1" {
+		t.Errorf("nginx ip = %q", got)
+	}
+	r.RemoteAddr = "192.0.2.7:1" // not local: headers are not trusted
+	if got := s.clientIP(r); got != "192.0.2.7" {
+		t.Errorf("remote ip = %q", got)
 	}
 }

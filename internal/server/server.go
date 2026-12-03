@@ -321,8 +321,12 @@ func (s *Server) clientIP(r *http.Request) string {
 	}
 	if s.cfg.PanelDomain != "" {
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			if real := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); real != nil {
-				return real.String()
+			// Behind a Cloudflare tunnel the visitor is in CF-Connecting-IP;
+			// behind nginx it is X-Real-IP. Only a local proxy can reach us here.
+			for _, h := range []string{"CF-Connecting-IP", "X-Real-IP"} {
+				if real := net.ParseIP(strings.TrimSpace(r.Header.Get(h))); real != nil {
+					return real.String()
+				}
 			}
 		}
 	}
