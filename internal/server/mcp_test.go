@@ -157,10 +157,23 @@ func TestMCPPublicHostWithoutPanelDomain(t *testing.T) {
 	if got := s.publicHost(mk("appanel.us.ci", "https")); got != "appanel.us.ci" {
 		t.Fatalf("tunnel host: %q", got)
 	}
-	for _, c := range [][2]string{{"appanel.us.ci", ""}, {"1.2.3.4:443", "https"}, {"localhost:29585", "https"}, {"x", "https"}} {
-		if got := s.publicHost(mk(c[0], c[1])); got != "" {
+	s2 := &Server{cfg: &config.Config{}}
+	if ok, _ := s2.mcpGate(mk("appanel.us.ci", "")); ok {
+		t.Fatal("plain http must not open the gate")
+	}
+	for _, c := range [][2]string{{"1.2.3.4:443", "https"}, {"localhost:29585", "https"}, {"x", "https"}} {
+		if got := s2.publicHost(mk(c[0], c[1])); got != "" {
 			t.Fatalf("%v should not count, got %q", c, got)
 		}
+	}
+	// A tunnel that rewrites Host to localhost: the browser's Origin names the domain.
+	o := mk("localhost:29585", "https")
+	o.Header.Set("Origin", "https://appanel.us.ci")
+	if got := s.publicHost(o); got != "appanel.us.ci" {
+		t.Fatalf("origin host: %q", got)
+	}
+	if got := s.publicHost(mk("localhost:29585", "https")); got != "appanel.us.ci" {
+		t.Fatalf("remembered host: %q", got)
 	}
 	if ok, _ := s.mcpGate(mk("appanel.us.ci", "https")); !ok {
 		t.Fatal("gate should open")

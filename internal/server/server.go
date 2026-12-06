@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/usmanawa2153-beep/appanel/internal/alerts"
@@ -42,6 +43,9 @@ const (
 
 // Server holds the panel's dependencies.
 type Server struct {
+	// seenHost is the public HTTPS name last seen on a request (see publicHost).
+	seenHost atomic.Pointer[string]
+
 	cfg     *config.Config
 	st      *store.Store
 	sess    *auth.Sessions

@@ -150,30 +150,53 @@ func (s *Server) mcpGate(r *http.Request) (bool, string) {
 	if s.publicHost(r) == "" {
 		return false, "MCP is only available when the panel is opened on a domain over HTTPS."
 	}
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if !isHTTPS(r) {
 		return false, "MCP is only available over HTTPS."
 	}
 	return true, ""
 }
 
 // publicHost is the name people reach the panel by. It is the panel domain
-// when one is attached; otherwise the Host of an HTTPS request, so a panel
-// published through a Cloudflare tunnel (or any proxy) works too. IPs and
-// localhost never count.
+// when one is attached. Otherwise it is read from an HTTPS request (Host,
+// X-Forwarded-Host, or the browser's Origin/Referer, because a tunnel may
+// rewrite Host to localhost) and remembered, so a panel published through a
+// Cloudflare tunnel or any proxy works without extra setup. IPs and localhost
+// never count.
 func (s *Server) publicHost(r *http.Request) string {
 	if s.cfg.PanelDomain != "" {
 		return s.cfg.PanelDomain
 	}
-	if r == nil || (r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
-		return ""
+	if r != nil && isHTTPS(r) {
+		cands := []string{r.Header.Get("X-Forwarded-Host"), r.Host}
+		for _, k := range []string{"Origin", "Referer"} {
+			if u, err := url.Parse(r.Header.Get(k)); err == nil && u.Scheme == "https" {
+				cands = append(cands, u.Host)
+			}
+		}
+		for _, c := range cands {
+			if h := cleanPublicHost(c); h != "" {
+				s.seenHost.Store(&h)
+				return h
+			}
+		}
 	}
-	h := r.Header.Get("X-Forwarded-Host")
-	if h == "" {
-		h = r.Host
+	if p := s.seenHost.Load(); p != nil {
+		return *p
 	}
+	return ""
+}
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Cf-Visitor")), `"https"`)
+}
+
+var hostNameRe = regexp.MustCompile(`^[a-z0-9.-]+$`)
+
+func cleanPublicHost(h string) string {
 	h = strings.ToLower(hostOnly(strings.TrimSpace(strings.Split(h, ",")[0])))
 	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || net.ParseIP(strings.Trim(h, "[]")) != nil ||
-		!strings.Contains(h, ".") || !regexp.MustCompile(`^[a-z0-9.-]+$`).MatchString(h) {
+		!strings.Contains(h, ".") || !hostNameRe.MatchString(h) {
 		return ""
 	}
 	return h
