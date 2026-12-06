@@ -33,12 +33,17 @@ function authorizeView() {
   const q = route().q;
   const card = h("div", { class: "card" }, ui.skeleton(3));
   const msg = h("div");
+  // Apps often ask for every scope the panel lists ("mcp mcp:read"). Only an app
+  // that asks for read access and nothing more starts with the box ticked; the
+  // person decides either way.
+  const asked = (q.get("scope") || "").split(/[\s+]+/).filter(Boolean);
   const readOnly = h("input", { type: "checkbox", id: "ro" });
+  readOnly.checked = asked.includes("mcp:read") && !asked.includes("mcp");
   const done = async (deny) => {
     try {
       const r = await api.post("api/oauth/approve", {
         client_id: q.get("client_id"), redirect_uri: q.get("redirect_uri"), code_challenge: q.get("code_challenge"),
-        state: q.get("state") || "", read_only: readOnly.checked || (q.get("scope") || "").includes("read"), deny,
+        state: q.get("state") || "", read_only: readOnly.checked, deny,
       });
       card.replaceChildren(h("h1", {}, deny ? "Request declined" : "Connected"), h("p", { class: "lede" }, "Taking you back to the app…"));
       location.href = r.redirect;
