@@ -55,7 +55,7 @@ func Presets() []Preset {
 		AfterSetup: "Open /install on your domain to create the Super Admin account. SMTP and Google sign-in are set later in Admin > Settings.",
 		// The build needs the dev dependencies, and a small server needs a
 		// bigger heap limit (swap does the rest).
-		InstallCmd: "export NODE_OPTIONS=--max-old-space-size=1536 && npm ci && npm run build",
+		InstallCmd: "export NODE_OPTIONS=--max-old-space-size=1536 && (npm ci || npm install) && npm run build",
 		StartCmd:   "npm start",
 		NodeMin:    20,
 	}}

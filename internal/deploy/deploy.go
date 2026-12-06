@@ -491,7 +491,7 @@ func defaultInstall(d store.Deployment, hasLock bool) string {
 	}
 	if d.Kind == store.DeployNode {
 		if hasLock {
-			return "npm ci --omit=dev"
+			return "(npm ci --omit=dev || npm install --omit=dev)"
 		}
 		return "npm install --omit=dev"
 	}
