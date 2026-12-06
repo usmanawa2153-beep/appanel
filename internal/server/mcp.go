@@ -117,7 +117,7 @@ func baseTools(idArg func(map[string]any) (string, string)) []mcpTool {
 			}},
 		simpleGet("check_update", "Whether a newer Appanel version is available.", "/api/update"),
 		simpleGet("dns_zones", "DNS zones in the connected Cloudflare account.", "/api/dns/zones"),
-		{Name: "dns_records", Description: "DNS records of one zone.", Schema: obj(map[string]any{"zone": str}, "zone"),
+		{Name: "dns_records", Description: "DNS records of one zone (give the domain name or the zone id).", Schema: obj(map[string]any{"zone": str}, "zone"),
 			Build: func(a map[string]any) (string, string, any, string) {
 				z := argStr(a, "zone")
 				if !nameRe.MatchString(z) {
