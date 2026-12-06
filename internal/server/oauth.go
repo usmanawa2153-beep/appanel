@@ -71,7 +71,9 @@ func randTok(prefix string) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-func (s *Server) issuer() string { return "https://" + s.cfg.PanelDomain + s.cfg.SecretPath }
+func (s *Server) issuer(r *http.Request) string {
+	return "https://" + s.publicHost(r) + s.cfg.SecretPath
+}
 
 func (s *Server) registerOAuth(mux *http.ServeMux) {
 	for _, m := range []string{"POST", "OPTIONS"} {
@@ -126,21 +128,21 @@ func (s *Server) wellKnown(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handlePRMetadata(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handlePRMetadata(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"resource":                 s.mcpURL(),
-		"authorization_servers":    []string{s.issuer()},
+		"resource":                 s.mcpURL(r),
+		"authorization_servers":    []string{s.issuer(r)},
 		"bearer_methods_supported": []string{"header"},
 		"scopes_supported":         []string{"mcp", "mcp:read"},
 	})
 }
 
-func (s *Server) handleASMetadata(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleASMetadata(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"issuer":                                         s.issuer(),
-		"authorization_endpoint":                         s.issuer() + "/oauth/authorize",
-		"token_endpoint":                                 s.issuer() + "/oauth/token",
-		"registration_endpoint":                          s.issuer() + "/oauth/register",
+		"issuer":                                         s.issuer(r),
+		"authorization_endpoint":                         s.issuer(r) + "/oauth/authorize",
+		"token_endpoint":                                 s.issuer(r) + "/oauth/token",
+		"registration_endpoint":                          s.issuer(r) + "/oauth/register",
 		"response_types_supported":                       []string{"code"},
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":               []string{"S256"},
@@ -344,7 +346,7 @@ func (s *Server) handleOAuthApprove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, bad)
 		return
 	}
-	iss := s.issuer()
+	iss := s.issuer(r)
 	if in.Deny {
 		writeJSON(w, http.StatusOK, map[string]any{"redirect": redirectBack(in.Redirect, in.State, map[string]string{"error": "access_denied", "iss": iss})})
 		return

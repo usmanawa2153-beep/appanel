@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -140,5 +141,54 @@ func TestClientIPBehindProxy(t *testing.T) {
 	r.RemoteAddr = "192.0.2.7:1" // not local: headers are not trusted
 	if got := s.clientIP(r); got != "192.0.2.7" {
 		t.Errorf("remote ip = %q", got)
+	}
+}
+
+func TestMCPPublicHostWithoutPanelDomain(t *testing.T) {
+	s := &Server{cfg: &config.Config{SecretPath: "/abc"}}
+	mk := func(host, proto string) *http.Request {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = host
+		if proto != "" {
+			r.Header.Set("X-Forwarded-Proto", proto)
+		}
+		return r
+	}
+	if got := s.publicHost(mk("appanel.us.ci", "https")); got != "appanel.us.ci" {
+		t.Fatalf("tunnel host: %q", got)
+	}
+	for _, c := range [][2]string{{"appanel.us.ci", ""}, {"1.2.3.4:443", "https"}, {"localhost:29585", "https"}, {"x", "https"}} {
+		if got := s.publicHost(mk(c[0], c[1])); got != "" {
+			t.Fatalf("%v should not count, got %q", c, got)
+		}
+	}
+	if ok, _ := s.mcpGate(mk("appanel.us.ci", "https")); !ok {
+		t.Fatal("gate should open")
+	}
+}
+
+func TestMCPExtraToolsBuild(t *testing.T) {
+	seen := map[string]bool{}
+	for _, tl := range mcpTools() {
+		if seen[tl.Name] {
+			t.Fatalf("duplicate tool %s", tl.Name)
+		}
+		seen[tl.Name] = true
+	}
+	for _, n := range []string{"create_site", "issue_ssl", "run_sql", "deploy_preset", "firewall_add_rule", "dns_point", "read_file"} {
+		if !seen[n] {
+			t.Fatalf("missing %s", n)
+		}
+	}
+	for _, tl := range mcpTools() {
+		if tl.Name == "backup_site" {
+			m, p, b, e := tl.Build(map[string]any{"site_id": float64(7)})
+			if e != "" || m != "POST" || p != "/api/backups/site" || b.(map[string]any)["site_id"] != int64(7) {
+				t.Fatalf("backup_site: %v %v %v %v", m, p, b, e)
+			}
+			if _, _, _, e := tl.Build(map[string]any{"site_id": "x"}); e == "" {
+				t.Fatal("bad id accepted")
+			}
+		}
 	}
 }

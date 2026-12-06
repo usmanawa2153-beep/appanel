@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -79,6 +80,10 @@ func mcpTools() []mcpTool {
 		}
 		return id, ""
 	}
+	return append(baseTools(idArg), extraTools()...)
+}
+
+func baseTools(idArg func(map[string]any) (string, string)) []mcpTool {
 	return []mcpTool{
 		simpleGet("server_status", "CPU, memory, disk, network, load, uptime and OS of this server.", "/api/system"),
 		simpleGet("list_sites", "Websites hosted on this server, with SSL status.", "/api/sites"),
@@ -142,8 +147,8 @@ func mcpTools() []mcpTool {
 
 // mcpGate says whether MCP may be served for this request.
 func (s *Server) mcpGate(r *http.Request) (bool, string) {
-	if s.cfg.PanelDomain == "" {
-		return false, "MCP is only available when the panel runs on a domain. Attach a domain in Settings first."
+	if s.publicHost(r) == "" {
+		return false, "MCP is only available when the panel is opened on a domain over HTTPS."
 	}
 	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		return false, "MCP is only available over HTTPS."
@@ -151,22 +156,47 @@ func (s *Server) mcpGate(r *http.Request) (bool, string) {
 	return true, ""
 }
 
-func (s *Server) mcpURL() string { return "https://" + s.cfg.PanelDomain + s.cfg.SecretPath + "/mcp" }
+// publicHost is the name people reach the panel by. It is the panel domain
+// when one is attached; otherwise the Host of an HTTPS request, so a panel
+// published through a Cloudflare tunnel (or any proxy) works too. IPs and
+// localhost never count.
+func (s *Server) publicHost(r *http.Request) string {
+	if s.cfg.PanelDomain != "" {
+		return s.cfg.PanelDomain
+	}
+	if r == nil || (r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
+		return ""
+	}
+	h := r.Header.Get("X-Forwarded-Host")
+	if h == "" {
+		h = r.Host
+	}
+	h = strings.ToLower(hostOnly(strings.TrimSpace(strings.Split(h, ",")[0])))
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || net.ParseIP(strings.Trim(h, "[]")) != nil ||
+		!strings.Contains(h, ".") || !regexp.MustCompile(`^[a-z0-9.-]+$`).MatchString(h) {
+		return ""
+	}
+	return h
+}
+
+func (s *Server) mcpURL(r *http.Request) string {
+	return "https://" + s.publicHost(r) + s.cfg.SecretPath + "/mcp"
+}
 
 // handleMCPInfo feeds the configuration help in the UI.
-func (s *Server) handleMCPInfo(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 	tools := []map[string]string{}
 	for _, t := range mcpTools() {
 		tools = append(tools, map[string]string{"name": t.Name, "description": t.Description})
 	}
-	ready := s.cfg.PanelDomain != ""
+	ready := s.publicHost(r) != ""
 	reason := ""
 	if !ready {
-		reason = "MCP is only available when the panel runs on a domain over HTTPS. Attach a domain in Settings first."
+		reason = "MCP is only available when the panel runs on a domain over HTTPS. Open the panel on your domain (or attach one in Settings)."
 	}
 	out := map[string]any{"available": ready, "reason": reason, "tools": tools}
 	if ready {
-		out["url"] = s.mcpURL()
+		out["url"] = s.mcpURL(r)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -188,7 +218,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Point OAuth clients at the discovery document (RFC 9728).
-	w.Header().Set("WWW-Authenticate", `Bearer realm="appanel", resource_metadata="https://`+s.cfg.PanelDomain+`/.well-known/oauth-protected-resource`+s.cfg.SecretPath+`/mcp"`)
+	w.Header().Set("WWW-Authenticate", `Bearer realm="appanel", resource_metadata="https://`+s.publicHost(r)+`/.well-known/oauth-protected-resource`+s.cfg.SecretPath+`/mcp"`)
 	tok := bearerFrom(r)
 	if tok == "" {
 		writeErr(w, http.StatusUnauthorized, "sign in with OAuth, or send an API key as 'Authorization: Bearer apk_…'")
