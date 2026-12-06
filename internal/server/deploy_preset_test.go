@@ -95,7 +95,7 @@ func TestOneClickPreset(t *testing.T) {
 	if d.SiteID == 0 {
 		t.Error("domain should be attached")
 	}
-	if !strings.Contains(strings.Join(rn.calls, "\n"), "npm ci && npm run build") {
+	if !strings.Contains(strings.Join(rn.calls, "\n"), "(npm ci || npm install) && npm run build") {
 		t.Error("build command should run")
 	}
 
