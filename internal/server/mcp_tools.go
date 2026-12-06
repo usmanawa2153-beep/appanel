@@ -197,10 +197,15 @@ func extraTools() []mcpTool {
 				}
 				return "POST", "/api/firewall/rules", m, ""
 			}},
-		{Name: "firewall_delete_rule", Description: "Delete a firewall rule by its number (from firewall_status).", Schema: obj(map[string]any{"n": num}, "n"),
+		{Name: "firewall_delete_rule", Description: "Delete a firewall rule by its number and its exact \"to\" text, both from firewall_status (for example n 5, to \"8099/tcp\"). The text guards against deleting the wrong rule after the list changed.",
+			Schema: obj(map[string]any{"n": num, "to": str}, "n", "to"),
 			Build: func(a map[string]any) (string, string, any, string) {
 				n, e := needID(a, "n")
-				return "DELETE", "/api/firewall/rules/" + n, nil, e
+				to := argStr(a, "to")
+				if e == "" && to == "" {
+					e = "to is required, copy it from firewall_status"
+				}
+				return "DELETE", "/api/firewall/rules/" + n + "?to=" + url.QueryEscape(to), nil, e
 			}},
 		simpleGet("list_cron", "Scheduled tasks (cron jobs) with their last run.", "/api/cron"),
 		{Name: "create_cron", Description: "Create a scheduled task. schedule is a 5-field cron expression.", Schema: obj(map[string]any{"name": str, "schedule": str, "command": str, "enabled": map[string]any{"type": "boolean"}}, "name", "schedule", "command"),
