@@ -205,3 +205,11 @@ func TestMCPExtraToolsBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestArgStrKeepsTrailingZeros(t *testing.T) {
+	for in, want := range map[float64]string{10: "10", 100: "100", 7: "7", 20: "20"} {
+		if got := argStr(map[string]any{"id": in}, "id"); got != want {
+			t.Fatalf("%v became %q, want %q", in, got, want)
+		}
+	}
+}

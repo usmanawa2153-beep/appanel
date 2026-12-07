@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -60,7 +61,7 @@ func argStr(a map[string]any, k string) string {
 		return v
 	}
 	if f, ok := a[k].(float64); ok {
-		return strings.TrimRight(strings.TrimRight(strings.TrimSpace(jsonNum(f)), "0"), ".")
+		return strconv.FormatFloat(f, 'f', -1, 64)
 	}
 	return ""
 }
