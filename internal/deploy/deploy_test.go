@@ -585,3 +585,21 @@ func mustDep(t *testing.T, e *env, id int64) store.Deployment {
 	}
 	return d
 }
+
+func TestUpdateEnvMergeKeepsOtherVariables(t *testing.T) {
+	e := newEnv(t)
+	d, _, err := e.m.Create(context.Background(), Input{Name: "py2", Kind: "python", StartCmd: "gunicorn app:app -b 127.0.0.1:$PORT", Env: map[string]string{"SECRET": "keep", "OLD": "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.m.Update(context.Background(), d.ID, Update{EnvMerge: map[string]string{"APP_URL": "https://a.example.com", "OLD": ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Env["SECRET"] != "keep" || got.Env["APP_URL"] != "https://a.example.com" {
+		t.Fatalf("env: %v", got.Env)
+	}
+	if _, ok := got.Env["OLD"]; ok {
+		t.Fatalf("OLD should be removed: %v", got.Env)
+	}
+}

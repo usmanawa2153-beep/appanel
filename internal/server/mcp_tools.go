@@ -175,6 +175,16 @@ func extraTools() []mcpTool {
 				id, e := needID(a, "id")
 				return "GET", "/api/deploy/" + id + "/env", nil, e
 			}},
+		{Name: "app_set_env", Description: "Set or remove environment variables of an app and restart it. values maps names to values; an empty value removes the variable. Other variables (and their secrets) are kept.",
+			Schema: obj(map[string]any{"id": num, "values": map[string]any{"type": "object"}}, "id", "values"),
+			Build: func(a map[string]any) (string, string, any, string) {
+				id, e := needID(a, "id")
+				v, ok := a["values"].(map[string]any)
+				if e == "" && (!ok || len(v) == 0) {
+					e = "values must list at least one variable"
+				}
+				return "PUT", "/api/deploy/" + id, map[string]any{"env_merge": v}, e
+			}},
 		{Name: "app_attach_domain", Description: "Serve an app on a domain through Nginx.", Schema: obj(map[string]any{"id": num, "domain": str}, "id", "domain"),
 			Build: func(a map[string]any) (string, string, any, string) {
 				id, e := needID(a, "id")

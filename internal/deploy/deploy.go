@@ -679,6 +679,10 @@ type Update struct {
 	ContainerPort *int              `json:"container_port"`
 	Env           map[string]string `json:"env"`
 	EnvSet        bool              `json:"env_set"`
+	// EnvMerge sets or removes single variables and keeps every other one
+	// (an empty value removes the variable). Unlike Env it never needs the
+	// secrets that are already stored.
+	EnvMerge map[string]string `json:"env_merge"`
 }
 
 // Update applies new settings and restarts the app.
@@ -726,6 +730,23 @@ func (m *Manager) Update(ctx context.Context, id int64, u Update) (store.Deploym
 			return d, err
 		}
 		d.Env = u.Env
+	}
+	if len(u.EnvMerge) > 0 {
+		env := map[string]string{}
+		for k, v := range d.Env {
+			env[k] = v
+		}
+		for k, v := range u.EnvMerge {
+			if v == "" {
+				delete(env, k)
+			} else {
+				env[k] = v
+			}
+		}
+		if err := ValidateEnv(env); err != nil {
+			return d, err
+		}
+		d.Env = env
 	}
 	if err := m.writeFiles(d); err != nil {
 		return d, err
