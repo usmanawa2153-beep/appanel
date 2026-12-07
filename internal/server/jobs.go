@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,8 +94,9 @@ func (s *Server) startJob(title string, timeout time.Duration, fn func(ctx conte
 		res, log, err := fn(ctx, j)
 		j.mu.Lock()
 		defer j.mu.Unlock()
-		if j.Log == "" {
-			j.Log = log // commands that did not stream
+		// Commands that did not stream their output still show it at the end.
+		if t := strings.TrimSpace(log); t != "" && !strings.Contains(j.Log, t) {
+			j.Log += "\n" + t + "\n"
 		}
 		j.Ended = time.Now()
 		if err != nil {
